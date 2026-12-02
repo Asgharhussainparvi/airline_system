@@ -1,0 +1,190 @@
+import os
+from datetime import date
+from typing import Any
+
+import httpx
+from fastapi import HTTPException
+
+DUFFEL_BASE_URL = "https://api.duffel.com"
+
+
+class DuffelClient:
+    """Small Duffel Test Mode client. Never logs or returns the access token."""
+
+    def __init__(self) -> None:
+        self.token = os.getenv("DUFFEL_ACCESS_TOKEN")
+        if not self.token:
+            raise HTTPException(status_code=503, detail="Duffel is not configured. Set DUFFEL_ACCESS_TOKEN in the server environment.")
+        if not self.token.startswith("duffel_test_"):
+            raise HTTPException(status_code=503, detail="Only a Duffel Test Mode token is accepted by this demo.")
+        self.client = httpx.Client(
+            base_url=DUFFEL_BASE_URL,
+            headers={"Authorization": f"Bearer {self.token}", "Duffel-Version": "v2", "Accept": "application/json", "Content-Type": "application/json"},
+            timeout=30.0,
+        )
+
+    def request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
+        try:
+            response = self.client.request(method, path, **kwargs)
+            response.raise_for_status()
+            return response.json().get("data", {})
+        except httpx.HTTPStatusError as exc:
+            try:
+                detail = exc.response.json().get("errors", [{"message": "Duffel request failed"}])[0].get("message", "Duffel request failed")
+            except (ValueError, IndexError, AttributeError):
+                detail = "Duffel request failed"
+
+            if exc.response.status_code == 404:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Duffel resource not found.",
+                ) from exc
+
+            raise HTTPException(
+                status_code=502,
+                detail=f"Duffel provider error: {detail}",
+            ) from exc
+        finally:
+            # httpx.Client is short-lived per request in this demo.
+            self.client.close()
+
+    def search(self, origin: str, destination: str, departure_date: str, adults: int, cabin_class: str) -> dict[str, Any]:
+        try:
+            date.fromisoformat(departure_date)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="departure_date must be a valid YYYY-MM-DD date") from exc
+        passengers = [{"type": "adult"} for _ in range(adults)]
+        payload = {"data": {"slices": [{"origin": origin.upper(), "destination": destination.upper(), "departure_date": departure_date}], "passengers": passengers, "cabin_class": cabin_class, "return_offers": True}}
+        return self.request("POST", "/air/offer_requests", json=payload)
+
+    def create_order(
+        self,
+        offer_id: str,
+        passengers: list[dict[str, Any]],
+        metadata: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        payload = {
+            "data": {
+                "type": "hold",
+                "selected_offers": [offer_id],
+                "passengers": passengers,
+                "metadata": metadata or {},
+            }
+        }
+
+        return self.request("POST", "/air/orders", json=payload)
+
+    def get_order(self, order_id: str) -> dict[str, Any]:
+        """Retrieve an existing Duffel order by its provider order ID."""
+        if not order_id or not order_id.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="A valid Duffel order ID is required.",
+            )
+
+        return self.request(
+            "GET",
+            f"/air/orders/{order_id.strip()}",
+        )
+
+
+    def list_orders(self, offer_id: str) -> list[dict[str, Any]]:
+        """List all Duffel orders for an offer, following pagination."""
+        if not offer_id or not offer_id.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="A valid offer ID is required.",
+            )
+
+        orders: list[dict[str, Any]] = []
+        params: dict[str, Any] = {
+            "offer_id": offer_id.strip(),
+            "limit": 200,
+        }
+        seen_cursors: set[str] = set()
+
+        try:
+            while True:
+                response = self.client.get(
+                    "/air/orders",
+                    params=params,
+                )
+                response.raise_for_status()
+
+                try:
+                    body = response.json()
+                except ValueError as exc:
+                    raise HTTPException(
+                        status_code=502,
+                        detail="Duffel returned an invalid response.",
+                    ) from exc
+
+                if not isinstance(body, dict):
+                    raise HTTPException(
+                        status_code=502,
+                        detail="Duffel returned an invalid response.",
+                    )
+
+                page_orders = body.get("data")
+
+                if not isinstance(page_orders, list):
+                    raise HTTPException(
+                        status_code=502,
+                        detail="Duffel returned an invalid orders list.",
+                    )
+
+                orders.extend(page_orders)
+
+                meta = body.get("meta")
+                after = (
+                    meta.get("after")
+                    if isinstance(meta, dict)
+                    else None
+                )
+
+                if after is None or after == "":
+                    break
+
+                if not isinstance(after, str) or after in seen_cursors:
+                    raise HTTPException(
+                        status_code=502,
+                        detail="Duffel returned an invalid pagination cursor.",
+                    )
+
+                seen_cursors.add(after)
+
+                params = {
+                    "offer_id": offer_id.strip(),
+                    "limit": 200,
+                    "after": after,
+                }
+
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 404:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Duffel resource not found.",
+                ) from exc
+
+            raise HTTPException(
+                status_code=502,
+                detail="Duffel provider error while listing orders.",
+            ) from exc
+
+        except httpx.RequestError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail="Could not connect to Duffel while listing orders.",
+            ) from exc
+
+        finally:
+            self.client.close()
+
+        return orders
+
+
+    def duffel_health_check() -> dict[str, Any]:
+        client = DuffelClient()
+        # GET /air/offer_requests is not used as an auth probe; this endpoint checks
+        # the account without creating a search or booking.
+        return client.request("GET", "/air/airports", params={"limit": 1})

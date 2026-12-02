@@ -20,3 +20,6 @@ venv/
 # Local editor and operating-system files
 .DS_Store
 Thumbs.db
+
+# Local project archives
+*.zip

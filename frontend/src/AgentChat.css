@@ -1,0 +1,658 @@
+
+.agent-chat-page {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.agent-intro {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 20px;
+  background: var(--card-bg, #ffffff);
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 14px;
+}
+
+.agent-intro-icon,
+.agent-avatar,
+.agent-message-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: #eef2ff;
+  color: #4f46e5;
+}
+
+.agent-intro-icon {
+  width: 46px;
+  height: 46px;
+}
+
+.agent-intro h2 {
+  margin: 0 0 5px;
+  font-size: 18px;
+}
+
+.agent-intro p {
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.test-badge {
+  margin-left: auto;
+  padding: 6px 10px;
+  border-radius: 20px;
+  background: #ecfdf5;
+  color: #047857;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.agent-chat-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 620px;
+  overflow: hidden;
+}
+
+.agent-chat-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 20px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.agent-avatar {
+  width: 42px;
+  height: 42px;
+}
+
+.agent-chat-header strong,
+.agent-chat-header small {
+  display: block;
+}
+
+.agent-chat-header strong {
+  font-size: 14px;
+}
+
+.agent-chat-header small {
+  margin-top: 4px;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.online-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: #10b981;
+}
+
+.agent-messages {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 22px;
+  padding: 24px;
+  min-height: 300px;
+  max-height: 520px;
+  overflow-y: auto;
+}
+
+.agent-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 90%;
+}
+
+.agent-message.user {
+  align-self: flex-end;
+  flex-direction: row-reverse;
+}
+
+.agent-message-avatar {
+  width: 34px;
+  height: 34px;
+}
+
+.agent-message.user .agent-message-avatar {
+  background: #eff6ff;
+  color: #2563eb;
+}
+
+.agent-message-content {
+  min-width: 0;
+}
+
+.agent-message-label {
+  margin-bottom: 6px;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.agent-message.user .agent-message-label {
+  text-align: right;
+}
+
+.agent-message-text {
+  padding: 12px 15px;
+  border: 1px solid #e5e7eb;
+  border-radius: 4px 14px 14px 14px;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.agent-message.user .agent-message-text {
+  border-color: #dbeafe;
+  border-radius: 14px 4px 14px 14px;
+  background: #eff6ff;
+}
+
+.agent-message-text p {
+  margin: 0 0 10px;
+}
+
+.agent-message-text p:last-child {
+  margin-bottom: 0;
+}
+
+.agent-message-text ul,
+.agent-message-text ol {
+  padding-left: 22px;
+}
+
+.agent-message-text pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.agent-typing {
+  padding: 12px 15px;
+  border-radius: 4px 14px 14px 14px;
+  background: #f8fafc;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.agent-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  padding: 0 24px 18px;
+}
+
+.agent-suggestions > span {
+  width: 100%;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.agent-suggestions button {
+  padding: 9px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #475569;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.agent-suggestions button:hover {
+  border-color: #818cf8;
+  background: #eef2ff;
+}
+
+.agent-input-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 18px 20px;
+  border-top: 1px solid #e5e7eb;
+}
+
+.agent-input-form textarea {
+  flex: 1;
+  min-width: 0;
+  resize: vertical;
+  padding: 12px 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  outline: none;
+  font: inherit;
+  font-size: 13px;
+}
+
+.agent-input-form textarea:focus {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 3px #6366f11a;
+}
+
+.agent-send-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+.agent-send-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.agent-error {
+  margin: 0 20px 12px;
+}
+
+.agent-disclaimer {
+  margin: 0;
+  padding: 0 20px 16px;
+  color: #94a3b8;
+  font-size: 11px;
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .agent-intro {
+    flex-wrap: wrap;
+  }
+
+  .test-badge {
+    margin-left: 0;
+  }
+
+  .agent-chat-panel {
+    min-height: 560px;
+  }
+
+  .agent-messages {
+    padding: 16px;
+  }
+
+  .agent-message {
+    max-width: 100%;
+  }
+
+  .agent-input-form {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 14px;
+  }
+
+  .agent-send-button {
+    width: 100%;
+  }
+}
+
+
+/* Flight offer cards */
+
+.flight-offers-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 18px;
+  width: 100%;
+}
+
+.flight-offers-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 14px;
+}
+
+.flight-offers-heading span {
+  margin-left: auto;
+  color: var(--text-muted, #777);
+  font-size: 12px;
+}
+
+.flight-offer-card {
+  width: 100%;
+  padding: 16px;
+  border: 1px solid var(--border-color, #ddd);
+  border-radius: 12px;
+  background: var(--card-bg, #fff);
+  box-sizing: border-box;
+}
+
+.flight-offer-card.selected {
+  border: 2px solid var(--primary-color, #2563eb);
+}
+
+.flight-offer-top,
+.flight-offer-airline,
+.flight-offer-route,
+.flight-offer-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.flight-offer-airline {
+  justify-content: flex-start;
+}
+
+.flight-offer-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  background: var(--surface-bg, #f1f5f9);
+}
+
+.flight-offer-airline strong,
+.flight-offer-price strong {
+  display: block;
+  font-size: 14px;
+}
+
+.flight-offer-airline small,
+.flight-offer-price small {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-muted, #777);
+  font-size: 12px;
+}
+
+.flight-offer-price {
+  text-align: right;
+}
+
+.flight-offer-price strong {
+  font-size: 17px;
+}
+
+.flight-offer-route {
+  margin: 20px 0;
+  padding: 14px 0;
+  border-top: 1px solid var(--border-color, #ddd);
+  border-bottom: 1px solid var(--border-color, #ddd);
+}
+
+.flight-offer-route > div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.flight-offer-route strong {
+  font-size: 19px;
+}
+
+.flight-offer-route small {
+  color: var(--text-muted, #777);
+  font-size: 11px;
+}
+
+.flight-offer-route-middle {
+  align-items: center;
+  text-align: center;
+}
+
+.flight-offer-destination {
+  text-align: right;
+}
+
+.flight-offer-segments {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 14px;
+}
+
+.flight-offer-segment {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--text-muted, #777);
+  font-size: 12px;
+}
+
+.flight-offer-meta {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+  color: var(--text-muted, #777);
+  font-size: 12px;
+}
+
+.flight-offer-meta span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.flight-select-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 11px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--primary-color, #2563eb);
+  color: white;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.flight-select-button:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.flight-select-button.selected {
+  background: #15803d;
+}
+
+.agent-selection-notice {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 14px;
+  border-radius: 9px;
+  background: var(--surface-bg, #f1f5f9);
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  .flight-offer-card {
+    padding: 12px;
+  }
+
+  .flight-offer-top {
+    align-items: flex-start;
+  }
+
+  .flight-offer-price strong {
+    font-size: 14px;
+  }
+
+  .flight-offer-route strong {
+    font-size: 16px;
+  }
+
+  .flight-offer-route small {
+    font-size: 10px;
+  }
+
+  .flight-offer-segment {
+    flex-direction: column;
+    gap: 3px;
+  }
+}
+
+/* Passenger details and booking summary */
+
+.agent-passenger-form,
+.agent-booking-summary {
+  margin: 16px 0;
+  padding: 20px;
+  border: 1px solid var(--border-color, #ddd);
+  border-radius: 12px;
+  background: var(--card-bg, #fff);
+}
+
+.agent-form-heading h3,
+.agent-booking-summary h3 {
+  margin: 0 0 8px;
+}
+
+.agent-form-heading p {
+  margin: 0 0 18px;
+  color: var(--text-muted, #777);
+  font-size: 13px;
+}
+
+.agent-passenger-card {
+  margin-bottom: 18px;
+  padding: 16px;
+  border: 1px solid var(--border-color, #ddd);
+  border-radius: 9px;
+}
+
+.agent-passenger-card h4 {
+  margin: 0 0 14px;
+}
+
+.agent-passenger-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.agent-passenger-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.agent-passenger-grid input,
+.agent-passenger-grid select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid var(--border-color, #ddd);
+  border-radius: 7px;
+  background: var(--card-bg, #fff);
+  color: inherit;
+  font: inherit;
+}
+
+.agent-passenger-full {
+  grid-column: 1 / -1;
+}
+
+.agent-passenger-form > button {
+  margin-top: 4px;
+}
+
+.agent-summary-flight,
+.agent-summary-passenger {
+  margin: 14px 0;
+  padding: 14px;
+  border: 1px solid var(--border-color, #ddd);
+  border-radius: 9px;
+}
+
+.agent-summary-flight p,
+.agent-summary-passenger p {
+  margin: 6px 0;
+  font-size: 13px;
+  color: var(--text-muted, #777);
+}
+
+.agent-summary-notice {
+  margin-top: 16px;
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  .agent-passenger-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .agent-passenger-full {
+    grid-column: auto;
+  }
+
+  .agent-passenger-form,
+  .agent-booking-summary {
+    padding: 14px;
+  }
+}
+
+
+.agent-approval-section {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-color, #ddd);
+}
+
+.agent-approval-checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.agent-approval-checkbox input {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+
+.agent-approval-section button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.agent-booking-result {
+  margin-top: 20px;
+  padding: 18px;
+  border: 1px solid var(--border-color, #ddd);
+  border-radius: 10px;
+  background: var(--card-bg, #fff);
+}
+
+.agent-booking-result h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 0 14px;
+}
+
+.agent-booking-result p {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
