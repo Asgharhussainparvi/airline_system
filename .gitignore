@@ -23,3 +23,9 @@ Thumbs.db
 
 # Local project archives
 *.zip
+
+# Local editor settings
+.vscode/
+
+# Backup files
+*.bak
