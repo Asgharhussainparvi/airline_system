@@ -228,6 +228,9 @@ class AgentFlightOfferRead(BaseModel):
     price: str | None = None
     currency: str | None = None
     live_mode: bool | None = None
+    hold_eligible: bool = False
+    requires_instant_payment: bool | None = None
+    payment_required_by: datetime | None = None
     segments: list[AgentFlightSegmentRead] = Field(default_factory=list)
     stops: int = 0
     passenger_count: int = 0

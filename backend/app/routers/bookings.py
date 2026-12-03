@@ -11,6 +11,7 @@ from app.db import get_db
 from app.models import Booking, Customer, Passenger
 from app.schemas import BookingCreate, BookingRead
 from app.services.duffel import DuffelClient
+from decimal import Decimal, InvalidOperation
 
 router = APIRouter(prefix="/bookings", tags=["Bookings"])
 
@@ -326,7 +327,45 @@ def recover_booking(
 
     order = matching_orders[0]
     order_id = order.get("id")
+    amount_value = order.get("total_amount")
+    currency_value = order.get("total_currency")
 
+    try:
+        amount = Decimal(amount_value) if isinstance(amount_value, str) else None
+    except InvalidOperation:
+        amount = None
+
+    valid_amount = (
+        amount is not None
+        and amount.is_finite()
+        and amount > 0
+    )
+
+    valid_currency = (
+        isinstance(currency_value, str)
+        and len(currency_value) == 3
+        and currency_value.isascii()
+        and currency_value.isalpha()
+        and currency_value.isupper()
+    )
+
+    if (
+        not isinstance(order_id, str)
+        or not order_id.strip()
+        or order.get("offer_id") != booking.offer_id
+        or order.get("type") != "hold"
+        or order.get("live_mode") is not False
+        or not valid_amount
+        or not valid_currency
+    ):
+        return {
+            "recovery_status": "invalid_match",
+            "booking_id": str(booking.id),
+            "message": (
+                "The matching provider record is incomplete or "
+                "does not match the expected Test Mode hold order."
+            ),
+        }
     if (
         not isinstance(order_id, str)
         or not order_id.strip()

@@ -16,9 +16,11 @@ from app.schemas import (
 )
 from sqlalchemy import select
 from app.services.duffel import DuffelClient
+import logging
+from app.agent.tools import is_hold_eligible
 
 router = APIRouter(prefix="/agent", tags=["AI Agent"])
-
+logger = logging.getLogger(__name__)
 
 @router.post("/chat", response_model=AgentChatResponse)
 def agent_chat(
@@ -130,7 +132,14 @@ def select_flight_offer(
             status_code=404,
             detail="The requested offer was not found in the current search results.",
         )
-
+    if not is_hold_eligible(selected_offer):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "This offer is not confirmed as eligible for "
+                "Duffel hold-order booking."
+            ),
+        )
     conversation.selected_offer_id = selected_offer["offer_id"]
 
     db.commit()
@@ -387,7 +396,14 @@ def approve_agent_booking(
             status_code=409,
             detail="Selected flight offer was not found.",
         )
-
+    if not is_hold_eligible(selected_offer):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Booking cannot proceed because the selected offer "
+                "is not confirmed as eligible for Duffel hold-order booking."
+            ),
+        )
     provider_ids = selected_offer.get("passenger_ids", [])
 
     if (
@@ -485,7 +501,13 @@ def approve_agent_booking(
             },
         )
     except Exception as exc:
-        # The provider outcome may be uncertain.
+        # Log safe diagnostic information without exposing passenger data.
+        logger.error(
+            "Agent booking creation failed. exception_type=%s status_code=%s",
+            type(exc).__name__,
+            getattr(exc, "status_code", None),
+        )
+
         # Preserve the intent and prevent automatic duplicate attempts.
         db.rollback()
 

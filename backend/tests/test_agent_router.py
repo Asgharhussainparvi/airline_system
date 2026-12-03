@@ -146,11 +146,17 @@ def test_select_flight_offer_successfully(client, db_session):
                     "offer_id": "off_test_001",
                     "price": "100.00",
                     "currency": "EUR",
+                    "hold_eligible": True,
+                    "requires_instant_payment": False,
+                    "payment_required_by": None,
                 },
                 {
                     "offer_id": "off_test_002",
                     "price": "150.00",
                     "currency": "EUR",
+                    "hold_eligible": True,
+                    "requires_instant_payment": False,
+                    "payment_required_by": None,
                 },
             ],
         },
@@ -354,6 +360,9 @@ def create_approval_ready_conversation(db_session):
                     "passenger_ids": ["pas_test_001"],
                     "price": "250.00",
                     "currency": "EUR",
+                    "hold_eligible": True,
+                    "requires_instant_payment": False,
+                    "payment_required_by": None,
                 }
             ],
         },
@@ -552,6 +561,7 @@ def test_approve_booking_handles_duffel_failure(
             return [
                 {
                     "id": "ord_agent_recovery_001",
+                    "offer_id": booking.offer_id,
                     "booking_reference": "AGENTREC123",
                     "total_currency": "EUR",
                     "total_amount": "325.00",

@@ -1,4 +1,5 @@
 
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -9,8 +10,49 @@ from app.schemas import AgentFlightSearchRequest
 from app.services.duffel import DuffelClient
 
 
+def is_hold_eligible(offer: dict[str, Any]) -> bool:
+    """Return whether an offer is eligible for Duffel hold-order creation."""
+
+    requirements = offer.get("payment_requirements")
+
+    if isinstance(requirements, dict):
+        requires_instant_payment = requirements.get(
+            "requires_instant_payment"
+        )
+        payment_required_by = requirements.get("payment_required_by")
+    else:
+        # Validate the normalized offer saved in AgentConversation.
+        if offer.get("hold_eligible") is not True:
+            return False
+
+        requires_instant_payment = offer.get(
+            "requires_instant_payment"
+        )
+        payment_required_by = offer.get("payment_required_by")
+
+    if requires_instant_payment is not False:
+        return False
+
+    if payment_required_by is None:
+        return True
+
+    if not isinstance(payment_required_by, str):
+        return False
+
+    try:
+        deadline = datetime.fromisoformat(
+            payment_required_by.replace("Z", "+00:00")
+        )
+    except ValueError:
+        return False
+
+    if deadline.tzinfo is None:
+        return False
+
+    return deadline > datetime.now(timezone.utc)
+
 def search_flights_tool(arguments: dict[str, Any]) -> dict[str, Any]:
-    """Search Duffel Test Mode and return structured flight summaries."""
+    """Search Duffel Test Mode and return hold-eligible flight summaries."""
 
     try:
         search_request = AgentFlightSearchRequest.model_validate(arguments)
@@ -35,13 +77,25 @@ def search_flights_tool(arguments: dict[str, Any]) -> dict[str, Any]:
 
     raw_offers = result.get("offers", [])
 
+    if not isinstance(raw_offers, list):
+        raise HTTPException(
+            status_code=502,
+            detail="Duffel returned an invalid flight offers response.",
+        )
+
+    hold_eligible_offers = [
+        offer
+        for offer in raw_offers
+        if isinstance(offer, dict) and is_hold_eligible(offer)
+    ]
+
     def price_key(offer: dict[str, Any]) -> Decimal:
         try:
             return Decimal(str(offer.get("total_amount", "Infinity")))
         except (InvalidOperation, ValueError):
             return Decimal("Infinity")
 
-    sorted_offers = sorted(raw_offers, key=price_key)
+    sorted_offers = sorted(hold_eligible_offers, key=price_key)
     selected_offers = sorted_offers[:search_request.result_limit]
 
     summaries = []
@@ -52,6 +106,8 @@ def search_flights_tool(arguments: dict[str, Any]) -> dict[str, Any]:
             for passenger in offer.get("passengers", [])
             if isinstance(passenger, dict) and passenger.get("id")
         ]
+
+        requirements = offer["payment_requirements"]
         segments = []
 
         for slice_data in offer.get("slices", []):
@@ -82,6 +138,7 @@ def search_flights_tool(arguments: dict[str, Any]) -> dict[str, Any]:
                     "baggage": baggage,
                     "passenger_ids": passenger_ids,
                 })
+
         summaries.append({
             "offer_id": offer.get("id"),
             "passenger_ids": passenger_ids,
@@ -89,18 +146,32 @@ def search_flights_tool(arguments: dict[str, Any]) -> dict[str, Any]:
             "price": offer.get("total_amount"),
             "currency": offer.get("total_currency"),
             "live_mode": offer.get("live_mode"),
+            "hold_eligible": True,
+            "requires_instant_payment": False,
+            "payment_required_by": requirements.get("payment_required_by"),
             "segments": segments,
             "stops": max(len(segments) - 1, 0),
         })
 
+    if not hold_eligible_offers:
+        note = (
+            "Duffel returned no offers confirmed as eligible for "
+            "the hold-order booking workflow. No booking can be created "
+            "from these results."
+        )
+    else:
+        note = (
+            f"Only the {search_request.result_limit} cheapest "
+            "hold-eligible offers are returned. Prices and availability "
+            "may change."
+        )
+
     return {
-    "provider": "duffel_test",
-    "total_offers_found": len(raw_offers),
-    "offers_returned": len(summaries),
-    "requested_result_limit": search_request.result_limit,
-    "offers": summaries,
-    "note": (
-        f"Only the {search_request.result_limit} cheapest offers "
-        "are returned. Prices and availability may change."
-    ),
-}
+        "provider": "duffel_test",
+        "total_offers_found": len(raw_offers),
+        "hold_eligible_offers_found": len(hold_eligible_offers),
+        "offers_returned": len(summaries),
+        "requested_result_limit": search_request.result_limit,
+        "offers": summaries,
+        "note": note,
+    }

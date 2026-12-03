@@ -57,6 +57,9 @@ def make_offer(
                 ]
             }
         ],
+    "payment_requirements": {
+    "requires_instant_payment": False,
+},
     }
 
 

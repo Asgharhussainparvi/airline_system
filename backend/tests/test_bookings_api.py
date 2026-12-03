@@ -461,6 +461,7 @@ def create_recovery_booking(db_session, **overrides):
 
 def valid_recovery_order(local_booking_id, **overrides):
     data = {
+        "offer_id": "off_recovery_test_001",
         "id": "ord_recovery_test_001",
         "booking_reference": "RECOVER123",
         "total_currency": "EUR",

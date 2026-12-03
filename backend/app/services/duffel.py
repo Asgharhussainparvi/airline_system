@@ -4,9 +4,10 @@ from typing import Any
 
 import httpx
 from fastapi import HTTPException
+import logging
 
 DUFFEL_BASE_URL = "https://api.duffel.com"
-
+logger = logging.getLogger(__name__)
 
 class DuffelClient:
     """Small Duffel Test Mode client. Never logs or returns the access token."""
@@ -29,10 +30,32 @@ class DuffelClient:
             response.raise_for_status()
             return response.json().get("data", {})
         except httpx.HTTPStatusError as exc:
+            detail = "Duffel request failed"
+            error_type = None
+            error_code = None
+
             try:
-                detail = exc.response.json().get("errors", [{"message": "Duffel request failed"}])[0].get("message", "Duffel request failed")
-            except (ValueError, IndexError, AttributeError):
-                detail = "Duffel request failed"
+                body = exc.response.json()
+                errors = body.get("errors", []) if isinstance(body, dict) else []
+
+                if errors and isinstance(errors[0], dict):
+                    error = errors[0]
+                    detail = error.get("message") or error.get("title") or detail
+                    error_type = error.get("type")
+                    error_code = error.get("code")
+
+            except (ValueError, IndexError, AttributeError, TypeError):
+                pass
+
+            logger.warning(
+                "Duffel API request failed: method=%s path=%s "
+                "status_code=%s error_type=%s error_code=%s",
+                method,
+                path,
+                exc.response.status_code,
+                error_type,
+                error_code,
+            )
 
             if exc.response.status_code == 404:
                 raise HTTPException(
