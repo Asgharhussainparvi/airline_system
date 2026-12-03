@@ -643,3 +643,105 @@ def test_recover_booking_returns_404_for_missing_booking(client):
     )
 
     assert response.status_code == 404
+
+
+def test_recover_booking_rejects_wrong_offer_id(
+    client, db_session, monkeypatch
+):
+    booking = create_recovery_booking(db_session)
+
+    class FakeDuffelClient:
+        def list_orders(self, offer_id):
+            return [
+                valid_recovery_order(
+                    booking.id,
+                    offer_id="off_unrelated_001",
+                )
+            ]
+
+    monkeypatch.setattr(
+        bookings_router,
+        "DuffelClient",
+        FakeDuffelClient,
+    )
+
+    response = client.post(
+        f"/bookings/{booking.id}/recover"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["recovery_status"] == "invalid_match"
+
+    db_session.refresh(booking)
+    assert booking.provider_reference is None
+    assert booking.provider_payload["recovery_state"] == (
+        "creation_outcome_unknown"
+    )
+
+
+def test_recover_booking_rejects_invalid_amount(
+    client, db_session, monkeypatch
+):
+    booking = create_recovery_booking(db_session)
+
+    class FakeDuffelClient:
+        def list_orders(self, offer_id):
+            return [
+                valid_recovery_order(
+                    booking.id,
+                    total_amount="not-a-number",
+                )
+            ]
+
+    monkeypatch.setattr(
+        bookings_router,
+        "DuffelClient",
+        FakeDuffelClient,
+    )
+
+    response = client.post(
+        f"/bookings/{booking.id}/recover"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["recovery_status"] == "invalid_match"
+
+    db_session.refresh(booking)
+    assert booking.provider_reference is None
+    assert booking.provider_payload["recovery_state"] == (
+        "creation_outcome_unknown"
+    )
+
+
+def test_recover_booking_rejects_invalid_currency(
+    client, db_session, monkeypatch
+):
+    booking = create_recovery_booking(db_session)
+
+    class FakeDuffelClient:
+        def list_orders(self, offer_id):
+            return [
+                valid_recovery_order(
+                    booking.id,
+                    total_currency="eur",
+                )
+            ]
+
+    monkeypatch.setattr(
+        bookings_router,
+        "DuffelClient",
+        FakeDuffelClient,
+    )
+
+    response = client.post(
+        f"/bookings/{booking.id}/recover"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["recovery_status"] == "invalid_match"
+
+    db_session.refresh(booking)
+    assert booking.provider_reference is None
+    assert booking.provider_payload["recovery_state"] == (
+        "creation_outcome_unknown"
+    )
