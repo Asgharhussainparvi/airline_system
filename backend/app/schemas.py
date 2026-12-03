@@ -3,7 +3,7 @@ from datetime import date, datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator, field_validator
 
 
 class CustomerCreate(BaseModel):
@@ -189,6 +189,7 @@ class PassengerRead(BaseModel):
 
 class BookingRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
+
     id: UUID
     customer_id: UUID | None
     provider: str
@@ -200,7 +201,45 @@ class BookingRead(BaseModel):
     live_mode: bool
     created_at: datetime
     passengers: list[PassengerRead]
+    recovery_state: str | None = None
+    provider_order_id: str | None = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def extract_provider_metadata(cls, data):
+        if isinstance(data, dict):
+            payload = data.get("provider_payload")
+            if isinstance(payload, dict):
+                return {
+                    **data,
+                    "recovery_state": payload.get("recovery_state"),
+                    "provider_order_id": payload.get("id"),
+                }
+            return data
+
+        payload = getattr(data, "provider_payload", None)
+        if not isinstance(payload, dict):
+            return data
+
+        fields = (
+            "id",
+            "customer_id",
+            "provider",
+            "provider_reference",
+            "offer_id",
+            "status",
+            "currency",
+            "total_amount",
+            "live_mode",
+            "created_at",
+            "passengers",
+        )
+
+        return {
+            **{field: getattr(data, field, None) for field in fields},
+            "recovery_state": payload.get("recovery_state"),
+            "provider_order_id": payload.get("id"),
+        }
 
 
 class AgentChatRequest(BaseModel):

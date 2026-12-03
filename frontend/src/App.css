@@ -1234,3 +1234,64 @@ td strong {
     grid-template-columns: 1fr;
   }
 }
+
+.booking-actions-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.booking-action-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.booking-action-result {
+  padding: 14px 16px;
+  border: 1px solid var(--border-color, #dbe2ea);
+  border-radius: 10px;
+  background: var(--surface-secondary, #f8fafc);
+}
+
+.booking-action-result p {
+  margin: 6px 0;
+}
+
+.booking-action-result small {
+  display: block;
+  margin-top: 8px;
+}
+
+.booking-action-result ul {
+  margin: 8px 0 0;
+  padding-left: 22px;
+}
+
+.booking-action-result.is-success {
+  border-color: #86c9a0;
+}
+
+.booking-action-result.is-warning {
+  border-color: #e6c77a;
+}
+
+.booking-action-result.is-error {
+  border-color: #e5a0a0;
+  color: var(--danger, #b42318);
+}
+
+.booking-action-buttons button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@media (max-width: 600px) {
+  .booking-action-buttons {
+    flex-direction: column;
+  }
+
+  .booking-action-buttons button {
+    width: 100%;
+  }
+}

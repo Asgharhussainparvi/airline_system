@@ -230,6 +230,7 @@ function App() {
           <BookingsPage
             bookings={bookings}
             apiRequest={apiRequest}
+            onRefresh={loadData}
           />
         )}
 
@@ -467,15 +468,20 @@ function AirlinesPage({ airlines, onCreate }) {
 }
 
 
-function BookingsPage({ bookings, apiRequest }) {
+function BookingsPage({ bookings, apiRequest, onRefresh }) {
   const [selectedBooking, setSelectedBooking] = useState(null)
   const [loadingDetails, setLoadingDetails] = useState(false)
   const [detailsError, setDetailsError] = useState('')
+  const [actionLoading, setActionLoading] = useState('')
+  const [actionResult, setActionResult] = useState(null)
+  const [actionError, setActionError] = useState('')
 
   async function openBooking(bookingId) {
     setLoadingDetails(true)
     setDetailsError('')
     setSelectedBooking(null)
+    setActionResult(null)
+    setActionError('')
 
     try {
       const result = await apiRequest(`/bookings/${bookingId}`)
@@ -490,10 +496,92 @@ function BookingsPage({ bookings, apiRequest }) {
   function closeDetails() {
     setSelectedBooking(null)
     setDetailsError('')
+    setActionResult(null)
+    setActionError('')
+  }
+
+  async function reconcileBooking() {
+    if (!selectedBooking || actionLoading) return
+
+    setActionLoading('reconcile')
+    setActionResult(null)
+    setActionError('')
+
+    try {
+      const result = await apiRequest(
+        `/bookings/${selectedBooking.id}/reconcile`
+      )
+      setActionResult({
+        action: 'reconcile',
+        ...result,
+      })
+    } catch (err) {
+      setActionError(err.message || 'Unable to reconcile this booking.')
+    } finally {
+      setActionLoading('')
+    }
+  }
+
+  async function recoverBooking() {
+    if (!selectedBooking || actionLoading) return
+
+    setActionLoading('recover')
+    setActionResult(null)
+    setActionError('')
+
+    try {
+      const result = await apiRequest(
+        `/bookings/${selectedBooking.id}/recover`,
+        { method: 'POST' }
+      )
+
+      setActionResult({
+        action: 'recover',
+        ...result,
+      })
+
+      if (result.recovery_status === 'recovered') {
+        try {
+          const updatedBooking = await apiRequest(
+            `/bookings/${selectedBooking.id}`
+          )
+          setSelectedBooking(updatedBooking)
+        } catch {
+          // Recovery succeeded; retain the recovery result if detail refresh fails.
+        }
+
+        if (onRefresh) {
+          await onRefresh()
+        }
+      }
+    } catch (err) {
+      setActionError(err.message || 'Unable to recover this booking.')
+    } finally {
+      setActionLoading('')
+    }
   }
 
   if (selectedBooking) {
     const booking = selectedBooking
+    const isTestBooking =
+      booking.provider === 'duffel_test' && booking.live_mode === false
+
+    const canRecover =
+      isTestBooking &&
+      ['creation_pending', 'creation_outcome_unknown'].includes(
+        booking.recovery_state
+      )
+
+    const canReconcile =
+      isTestBooking &&
+      typeof booking.provider_order_id === 'string' &&
+      booking.provider_order_id.trim().length > 0
+
+    const resultStatus =
+      actionResult?.reconciliation_status || actionResult?.recovery_status
+
+    const resultIsSuccess =
+      resultStatus === 'matched' || resultStatus === 'recovered'
 
     return (
       <div className="booking-details-page">
@@ -555,6 +643,94 @@ function BookingsPage({ bookings, apiRequest }) {
             </div>
           </div>
         </div>
+
+        {isTestBooking && (canRecover || canReconcile) && (
+          <div className="panel booking-actions-panel">
+            <div className="panel-heading">
+              <div>
+                <h3>Provider verification and recovery</h3>
+                <p>
+                  These actions apply only to existing Duffel Test Mode
+                  booking records.
+                </p>
+              </div>
+            </div>
+
+            <div className="booking-action-buttons">
+              {canReconcile && (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={reconcileBooking}
+                  disabled={Boolean(actionLoading)}
+                >
+                  {actionLoading === 'reconcile'
+                    ? 'Reconciling...'
+                    : 'Reconcile with Duffel'}
+                </button>
+              )}
+
+              {canRecover && (
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={recoverBooking}
+                  disabled={Boolean(actionLoading)}
+                >
+                  {actionLoading === 'recover'
+                    ? 'Searching for existing order...'
+                    : 'Recover existing order'}
+                </button>
+              )}
+            </div>
+
+            {actionError && (
+              <div className="booking-action-result is-error">
+                {actionError}
+              </div>
+            )}
+
+            {actionResult && (
+              <div
+                className={`booking-action-result ${
+                  resultIsSuccess ? 'is-success' : 'is-warning'
+                }`}
+              >
+                <strong>
+                  {actionResult.action === 'reconcile'
+                    ? `Reconciliation: ${actionResult.reconciliation_status || 'completed'}`
+                    : `Recovery: ${actionResult.recovery_status || 'completed'}`}
+                </strong>
+
+                <p>
+                  {actionResult.message ||
+                    'The provider operation has completed.'}
+                </p>
+
+                {actionResult.action === 'reconcile' &&
+                  Array.isArray(actionResult.mismatches) &&
+                  actionResult.mismatches.length > 0 && (
+                    <ul>
+                      {actionResult.mismatches.map((item, index) => (
+                        <li key={`${index}-${String(item)}`}>
+                          {typeof item === 'string'
+                            ? item
+                            : JSON.stringify(item)}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                {actionResult.action === 'reconcile' &&
+                  actionResult.read_only && (
+                    <small>
+                      This was a read-only check. No booking data was changed.
+                    </small>
+                  )}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="panel">
           <div className="panel-heading">
