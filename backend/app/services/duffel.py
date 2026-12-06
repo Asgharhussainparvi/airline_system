@@ -28,7 +28,23 @@ class DuffelClient:
         try:
             response = self.client.request(method, path, **kwargs)
             response.raise_for_status()
-            return response.json().get("data", {})
+
+            try:
+                body = response.json()
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=502,
+                    detail="Duffel returned an invalid response.",
+                ) from exc
+
+            if not isinstance(body, dict):
+                raise HTTPException(
+                    status_code=502,
+                    detail="Duffel returned an unexpected response.",
+                )
+
+            return body.get("data", {})
+
         except httpx.HTTPStatusError as exc:
             detail = "Duffel request failed"
             error_type = None
@@ -63,30 +79,41 @@ class DuffelClient:
                     detail="Duffel resource not found.",
                 ) from exc
 
-            # This specific validation error confirms that Duffel
-            # rejected the passenger data.
-            if (
-                exc.response.status_code == 422
-                and error_code == "invalid_phone_number"
-            ):
+            if exc.response.status_code == 422:
+                if error_code == "invalid_phone_number":
+                    message = (
+                        "Duffel rejected the passenger phone number. "
+                        "Use a valid international phone number."
+                    )
+                else:
+                    message = detail
+
                 raise HTTPException(
                     status_code=422,
                     detail={
-                        "code": "invalid_phone_number",
-                        "message": (
-                            "Duffel rejected the passenger phone number. "
-                            "Use a valid international phone number."
-                        ),
+                        "code": error_code or "provider_validation_error",
+                        "message": message,
                     },
                 ) from exc
 
-            # Other provider errors remain uncertain.
             raise HTTPException(
                 status_code=502,
-                detail=f"Duffel provider error: {detail}",
+                detail="Duffel provider request failed. Please try again later.",
             ) from exc
+
+        except httpx.RequestError as exc:
+            logger.warning(
+                "Duffel network request failed: method=%s path=%s error_type=%s",
+                method,
+                path,
+                type(exc).__name__,
+            )
+            raise HTTPException(
+                status_code=502,
+                detail="Could not connect to Duffel. Please try again later.",
+            ) from exc
+
         finally:
-            # httpx.Client is short-lived per request in this demo.
             self.client.close()
 
     def search(self, origin: str, destination: str, departure_date: str, adults: int, cabin_class: str) -> dict[str, Any]:

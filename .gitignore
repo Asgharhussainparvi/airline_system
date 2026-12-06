@@ -1,4 +1,4 @@
-﻿# Python
+# Python
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -29,3 +29,16 @@ Thumbs.db
 
 # Backup files
 *.bak
+
+# Frontend dependencies and build output
+node_modules/
+dist/
+
+# Deployment tooling
+.vercel/
+.netlify/
+
+# Local frontend environment overrides
+.env.local
+.env.development.local
+.env.production.local

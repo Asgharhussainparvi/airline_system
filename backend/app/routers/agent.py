@@ -550,28 +550,40 @@ def approve_agent_booking(
         db.rollback()
         saved_booking = db.get(Booking, booking.id)
 
-        is_definite_phone_rejection = (
+        is_definite_validation_rejection = (
             isinstance(exc, HTTPException)
             and exc.status_code == 422
             and isinstance(exc.detail, dict)
-            and exc.detail.get("code") == "invalid_phone_number"
         )
 
         if saved_booking is not None:
-            if is_definite_phone_rejection:
+            if is_definite_validation_rejection:
+                error_code = exc.detail.get(
+                    "code",
+                    "provider_validation_error",
+                )
+
                 saved_booking.provider_payload = {
                     "recovery_state": "creation_rejected",
-                    "provider_error_code": "invalid_phone_number",
+                    "provider_error_code": error_code,
                 }
                 db.commit()
 
-                raise HTTPException(
-                    status_code=422,
-                    detail=(
+                if error_code == "invalid_phone_number":
+                    message = (
                         "Duffel rejected the passenger phone number. "
                         "Please correct it using international format "
                         "and submit the booking again."
-                    ),
+                    )
+                else:
+                    message = (
+                        "Duffel rejected the booking request: "
+                        f"{exc.detail.get('message', 'Validation error')}"
+                    )
+
+                raise HTTPException(
+                    status_code=422,
+                    detail=message,
                 ) from exc
 
             saved_booking.provider_payload = {

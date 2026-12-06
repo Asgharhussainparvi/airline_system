@@ -16,13 +16,16 @@ import {
 import AgentChat from './AgentChat'
 import './App.css'
 
-// const API = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000' || "https://stove-valley-hefty.ngrok-free.dev" || "/api";
-const API = "/api"
+const API = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/$/, "")
+
 async function apiRequest(path, options = {}) {
+  const token = sessionStorage.getItem("demo_access_token")
+
   const response = await fetch(`${API}${path}`, {
     ...options,
     headers: {
-      'Content-Type': 'application/json',
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options.headers,
     },
   })
@@ -54,6 +57,12 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [authenticated, setAuthenticated] = useState(
+    () => Boolean(sessionStorage.getItem("demo_access_token"))
+  )
+  const [loginPassword, setLoginPassword] = useState("")
+  const [loginError, setLoginError] = useState("")
+  const [loginLoading, setLoginLoading] = useState(false)
 
   const loadData = useCallback(async () => {
     setLoading(true)
@@ -77,8 +86,49 @@ function App() {
   }, [])
 
   useEffect(() => {
-    loadData()
-  }, [loadData])
+    if (authenticated) {
+      loadData()
+    }
+  }, [authenticated, loadData])
+
+  async function handleLogin(event) {
+    event.preventDefault()
+    setLoginError("")
+    setLoginLoading(true)
+
+    try {
+      const response = await fetch(`${API}/auth/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: loginPassword }),
+      })
+
+      const data = await response.json().catch(() => null)
+
+      if (!response.ok || !data?.authenticated) {
+        throw new Error(data?.detail || "Unable to verify demo access.")
+      }
+
+      sessionStorage.setItem("demo_access_token", loginPassword)
+      setLoginPassword("")
+      setAuthenticated(true)
+    } catch (err) {
+      setLoginError(err.message || "Login failed.")
+    } finally {
+      setLoginLoading(false)
+    }
+  }
+
+  function handleLogout() {
+    sessionStorage.removeItem("demo_access_token")
+    setAuthenticated(false)
+    setCustomers([])
+    setAirlines([])
+    setBookings([])
+    setPage("dashboard")
+    setError("")
+    setNotice("")
+  }
 
   async function createRecord(path, payload, successMessage) {
     setError('')
@@ -105,6 +155,88 @@ function App() {
     flights: 'Flight Search',
     bookings: 'Booking History',
     agent: 'AI Assistant',
+  }
+
+  if (!authenticated) {
+    return (
+      <div style={{
+        minHeight: "100vh",
+        display: "grid",
+        placeItems: "center",
+        padding: "24px",
+        background: "#f4f7fb",
+      }}>
+        <form
+          onSubmit={handleLogin}
+          style={{
+            width: "100%",
+            maxWidth: "400px",
+            padding: "32px",
+            borderRadius: "16px",
+            background: "#ffffff",
+            boxShadow: "0 12px 40px rgba(15, 23, 42, 0.10)",
+          }}
+        >
+          <div style={{ fontSize: "28px", marginBottom: "12px" }}>✈️</div>
+          <h1 style={{ margin: "0 0 8px", fontSize: "24px" }}>
+            AirlineAI Demo
+          </h1>
+          <p style={{ color: "#64748b", marginBottom: "24px" }}>
+            Enter the demo access password to open the airline ticketing system.
+          </p>
+
+          <label
+            htmlFor="demo-password"
+            style={{ display: "block", marginBottom: "8px", fontWeight: 600 }}
+          >
+            Demo password
+          </label>
+          <input
+            id="demo-password"
+            type="password"
+            value={loginPassword}
+            onChange={(event) => setLoginPassword(event.target.value)}
+            autoComplete="current-password"
+            required
+            style={{
+              width: "100%",
+              boxSizing: "border-box",
+              padding: "12px",
+              border: "1px solid #cbd5e1",
+              borderRadius: "8px",
+              marginBottom: "16px",
+            }}
+          />
+
+          {loginError && (
+            <p role="alert" style={{ color: "#dc2626", marginBottom: "16px" }}>
+              {loginError}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={loginLoading}
+            style={{
+              width: "100%",
+              padding: "12px",
+              border: 0,
+              borderRadius: "8px",
+              background: "#1d4ed8",
+              color: "#ffffff",
+              fontWeight: 600,
+              cursor: loginLoading ? "wait" : "pointer",
+            }}
+          >
+            {loginLoading ? "Verifying..." : "Access demo"}
+          </button>
+
+          <p style={{ color: "#64748b", fontSize: "12px", marginTop: "20px" }}>
+            Academic demonstration · Duffel Test Mode
+          </p>
+        </form>
+      </div>
+    )
   }
 
   return (
@@ -177,6 +309,9 @@ function App() {
             <span className="test-badge">TEST MODE</span>
             <button className="icon-button" onClick={loadData} title="Refresh data">
               <RefreshCw size={18} />
+            </button>
+            <button className="icon-button" onClick={handleLogout} title="Logout">
+              Logout
             </button>
           </div>
         </header>

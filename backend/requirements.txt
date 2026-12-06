@@ -6,3 +6,5 @@ httpx
 psycopg[binary]
 python-dotenv
 google-genai
+SQLAlchemy
+alembic

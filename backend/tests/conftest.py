@@ -1,3 +1,4 @@
+﻿import os
 from collections.abc import Generator
 
 import pytest
@@ -34,14 +35,21 @@ def db_session() -> Generator[Session, None, None]:
 @pytest.fixture
 def client(
     db_session: Session,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> Generator[TestClient, None, None]:
+    test_password = "test-only-demo-password"
+    monkeypatch.setenv("DEMO_ACCESS_PASSWORD", test_password)
+
     def override_get_db() -> Generator[Session, None, None]:
         yield db_session
 
     app.dependency_overrides[get_db] = override_get_db
 
     try:
-        with TestClient(app) as test_client:
+        with TestClient(
+            app,
+            headers={"Authorization": f"Bearer {test_password}"},
+        ) as test_client:
             yield test_client
     finally:
         app.dependency_overrides.pop(get_db, None)
