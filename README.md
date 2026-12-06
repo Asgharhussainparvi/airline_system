@@ -1,241 +1,208 @@
 # AI-Powered Airline Ticketing and Automation System
 
-An AI-assisted airline ticketing application developed as a Final Year Project (FYP). The system combines a React frontend, FastAPI backend, PostgreSQL database, Gemini AI assistant, and Duffel Test Mode to demonstrate flight search and a controlled booking workflow.
+An AI-powered airline ticketing platform that combines a conversational Gemini AI assistant with Duffel Test Mode to demonstrate flight search, passenger management, booking workflows, and booking reconciliation.
 
-> **Project status:** Functional demonstration using Duffel Test Mode. The application does not issue real airline tickets or process real-money payments.
+## Live Demo
 
-## 1. Project Overview
-
-The AI-Powered Airline Ticketing and Automation System aims to simplify the flight-search and booking process through an integrated web application.
-
-Users can search for flight offers, interact with an AI assistant, select an offer, enter passenger information, review booking details, and explicitly approve a test booking.
-
-The application also includes booking recovery and reconciliation functionality to help handle uncertain booking outcomes safely.
-
-## 2. Main Features
-
-### Flight Search
-- Search flight offers using origin, destination, travel date, and passenger details.
-- Retrieve available offers through the Duffel API in Test Mode.
-- Display flight options and relevant offer information.
-
-### Gemini AI Assistant
-- Natural-language interaction for flight-search requests.
-- AI-assisted flight-search workflow.
-- Presents flight-search results to the user.
-- Supports selection of an available offer through the application interface.
-
-### Booking Workflow
-- Select a flight offer.
-- Enter and validate passenger information.
-- Review a booking summary.
-- Require explicit user approval before creating a test booking.
-- Store booking and passenger information in PostgreSQL.
-
-### Booking Recovery and Reconciliation
-- Protect against accidental duplicate booking attempts.
-- Support safe recovery when a provider response is uncertain.
-- Reconcile local booking information with available provider information.
-- Handle relevant booking errors and passenger-data validation failures.
-
-### Management Features
-- Customer records.
-- Airline records.
-- Booking records and booking details.
-- Backend API documentation through FastAPI.
-
-## 3. Technology Stack
-
-| Component | Technology |
+| Component | URL |
 |---|---|
-| Frontend | React 19 |
-| Frontend build tool | Vite |
-| Backend | Python 3.12, FastAPI |
-| Database | PostgreSQL |
-| ORM | SQLAlchemy |
-| Database migrations | Alembic |
-| AI integration | Google Gemini API |
-| Flight and booking provider | Duffel Test Mode |
-| API communication | HTTPX |
-| Backend testing | Pytest |
-| Frontend icons | Lucide React |
+| **Frontend Application** | https://airline-system-gilt.vercel.app |
+| **Backend API** | https://airline-system-3yo0.onrender.com |
+| **Backend Health Check** | https://airline-system-3yo0.onrender.com/health |
+| **Source Code** | https://github.com/Asgharhussainparvi/airline_system |
 
-## 4. System Architecture
+**Deployment:** Frontend hosted on Vercel, backend hosted on Render, and PostgreSQL database hosted on Neon.
 
-The application follows a frontend–backend architecture.
+> **Demo Notice:** This project uses Duffel Test Mode. It is an academic demonstration system and does not issue real airline tickets or process real payments. A demo access password is required to use the application.
 
-1. **React frontend:** Provides the user interface for flight search, AI interaction, passenger information, and booking management.
-2. **FastAPI backend:** Handles API requests, application logic, validation, and workflow coordination.
-3. **PostgreSQL database:** Stores application records, including customers, airlines, bookings, passengers, and agent conversation information.
-4. **Gemini AI service:** Supports natural-language interaction and flight-search assistance.
-5. **Duffel Test Mode:** Provides flight offers and a test environment for creating and retrieving booking orders.
+---
 
-### Main workflow
+## Project Overview
+
+The AI-Powered Airline Ticketing and Automation System aims to simplify airline booking operations through an AI-assisted conversational interface.
+
+Users can interact with the Gemini AI assistant to search available flights, review offers, provide passenger information, review booking summaries, and explicitly approve booking requests.
+
+The backend manages application data, communicates with the Duffel API in Test Mode, and maintains booking records and reconciliation information.
+
+## Key Features
+
+- **AI Flight Assistant:** Conversational flight-search assistance powered by Google Gemini.
+- **Flight Search:** Search available flight offers through Duffel Test Mode.
+- **Offer Selection:** Review and select available flight offers.
+- **Passenger Management:** Collect and validate passenger information.
+- **Booking Workflow:** Review booking summaries and explicitly approve booking requests.
+- **Booking Management:** Store and retrieve booking information.
+- **Reconciliation:** Support booking reconciliation and recovery workflows.
+- **Conversation Persistence:** Maintain agent conversations and associated booking information.
+- **Demo Authentication:** Password-protected access to the deployed application.
+- **REST API:** Backend endpoints built with FastAPI.
+
+## Technology Stack
+
+### Frontend
+- React
+- Vite
+- React Router
+- Lucide React
+- React Markdown
+
+### Backend
+- Python
+- FastAPI
+- SQLAlchemy
+- Alembic
+- PostgreSQL
+- Pydantic
+
+### AI and External Services
+- Google Gemini API
+- Duffel API (Test Mode)
+
+### Deployment and Infrastructure
+- Vercel — Frontend hosting
+- Render — Backend hosting
+- Neon — PostgreSQL database
+- GitHub — Version control and source code
+
+## System Architecture
 
 ```text
-User
-  |
-  v
-React Frontend
-  |
-  v
-FastAPI Backend
-  |
-  +------ PostgreSQL Database
-  |
-  +------ Gemini AI Service
-  |
-  +------ Duffel Test Mode
-                 |
-                 v
-          Flight Offers
-                 |
-                 v
-       Offer Selection
-                 |
-                 v
-       Passenger Details
-                 |
-                 v
-        Booking Summary
-                 |
-                 v
-       User Confirmation
-                 |
-                 v
-        Test Hold Order
+                 User
+                  |
+                  v
+          React Frontend
+             (Vercel)
+                  |
+                  | HTTPS / REST API
+                  v
+          FastAPI Backend
+              (Render)
+                  |
+          +-------+-------+
+          |       |       |
+          v       v       v
+       Gemini  Duffel  PostgreSQL
+        AI     Test     (Neon)
+               Mode
 ```
 
-## 5. Project Structure
+## Application Workflow
+
+1. User opens the deployed application.
+2. User authenticates using the configured demo access password.
+3. User interacts with the Gemini AI assistant.
+4. The assistant helps search available flights.
+5. The user reviews and selects a flight offer.
+6. Passenger information is submitted and validated.
+7. The application generates a booking summary.
+8. The user explicitly approves the booking request.
+9. Booking information is stored and can be reconciled.
+
+## Repository Structure
 
 ```text
 airline_system/
 |
-+-- backend/
-|   +-- app/
-|   |   +-- agent/
-|   |   +-- routers/
-|   |   +-- services/
-|   |   +-- db.py
-|   |   +-- main.py
-|   |   +-- models.py
-|   |   +-- schemas.py
-|   |
-|   +-- api/
-|   +-- database/
-|   +-- docs/
-|   +-- migrations/
-|   +-- planning/
-|   +-- scripts/
-|   +-- tests/
-|   +-- .env.example
-|   +-- requirements.txt
-|   +-- requirements-lock.txt
+|-- backend/
+|   |-- app/
+|   |   |-- main.py
+|   |   |-- models/
+|   |   |-- routers/
+|   |   |-- schemas/
+|   |   |-- services/
+|   |-- migrations/
+|   |-- tests/
+|   |-- alembic.ini
+|   |-- requirements.txt
+|   |-- .env.example
 |
-+-- frontend/
-|   +-- public/
-|   +-- src/
-|   +-- package.json
-|   +-- vite.config.js
+|-- frontend/
+|   |-- src/
+|   |-- public/
+|   |-- package.json
+|   |-- .env.example
 |
-+-- .gitignore
-+-- README.md
+|-- .gitignore
+|-- README.md
 ```
 
-## 6. Prerequisites
+## Local Installation and Setup
 
-Install the following before running the project:
+### Prerequisites
 
 - Python 3.12
 - Node.js and npm
-- PostgreSQL
-- Git
-- A Duffel Test Mode access token
-- A Google Gemini API key
+- PostgreSQL database
+- Google Gemini API key
+- Duffel Test Mode access token
 
-The PostgreSQL server must be running, and the application database must exist before applying migrations.
+### 1. Clone the Repository
 
-## 7. Installation and Configuration
-
-### Step 1: Clone the repository
-
-```powershell
+```bash
 git clone https://github.com/Asgharhussainparvi/airline_system.git
 cd airline_system
 ```
 
-### Step 2: Set up the backend
+### 2. Backend Setup
 
-```powershell
+Open the backend directory:
+
+```bash
 cd backend
-
-python -m venv .venv
-
-.\.venv\Scripts\Activate.ps1
-
-python -m pip install --upgrade pip
-
-pip install -r requirements-lock.txt
 ```
 
-If PowerShell blocks virtual-environment activation, use the Python executable directly:
+Create and activate a virtual environment on Windows PowerShell:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-lock.txt
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 ```
 
-### Step 3: Configure environment variables
+Install dependencies:
 
-Create the backend environment file:
+```bash
+pip install -r requirements.txt
+```
+
+Create a `.env` file using the example:
 
 ```powershell
 Copy-Item .env.example .env
 ```
 
-Update `backend/.env` with your own local configuration:
+Configure the environment variables in `backend/.env`:
 
 ```env
-DATABASE_URL=postgresql+psycopg://USER:PASSWORD@localhost:5432/airline_system
+DATABASE_URL=postgresql+psycopg://USER:PASSWORD@HOST:5432/DATABASE?sslmode=require
 
-DUFFEL_ACCESS_TOKEN=duffel_test_REPLACE_WITH_YOUR_TEST_TOKEN
-
-GEMINI_API_KEY=your_gemini_api_key_here
+GEMINI_API_KEY=your_gemini_api_key
 GEMINI_MODEL=gemini-3.8-flash
+
+DUFFEL_ACCESS_TOKEN=duffel_test_your_token
+
+DEMO_ACCESS_PASSWORD=your_secure_demo_password
+
+FRONTEND_ORIGIN=http://localhost:5173
 ```
 
-Replace the example values with your own credentials and database details.
+Use your own credentials. Never commit `.env` files or expose API keys.
 
-**Important:**
-- Use a Duffel Test Mode token beginning with `duffel_test_`.
-- Keep API keys and database credentials private.
-- Never commit `.env` to GitHub.
-- The repository includes `.env.example` as a configuration template.
+### 3. Database Migrations
 
-### Step 4: Create the PostgreSQL database
+From the `backend` directory, run:
 
-Create a PostgreSQL database named:
-
-```text
-airline_system
-```
-
-Make sure the database name, username, password, host, and port match your `DATABASE_URL`.
-
-### Step 5: Apply database migrations
-
-From the `backend` directory:
-
-```powershell
+```bash
 python -m alembic upgrade head
 ```
 
-### Step 6: Start the backend
+### 4. Start the Backend
 
-```powershell
-uvicorn app.main:app --reload
+```bash
+python -m uvicorn app.main:app --reload --port 8000
 ```
 
-The backend API will be available at:
+Backend runs at:
 
 ```text
 http://127.0.0.1:8000
@@ -247,124 +214,163 @@ Health check:
 http://127.0.0.1:8000/health
 ```
 
-Interactive API documentation:
+### 5. Frontend Setup
 
-```text
-http://127.0.0.1:8000/docs
+Open another terminal and navigate to the frontend:
+
+```bash
+cd frontend
 ```
 
-## 8. Frontend Setup
+Install dependencies:
 
-Open a second terminal and navigate to the project frontend directory:
+```bash
+npm install
+```
+
+Create the frontend environment file:
 
 ```powershell
-cd frontend
+Copy-Item .env.example .env.local
+```
 
-npm install
+Configure `frontend/.env.local`:
 
+```env
+VITE_API_BASE_URL=http://127.0.0.1:8000
+```
+
+Start the frontend:
+
+```bash
 npm run dev
 ```
 
-The frontend development server will normally be available at:
+Frontend runs at:
 
 ```text
 http://localhost:5173
 ```
 
-The frontend communicates with the backend API at `http://127.0.0.1:8000` by default. If required, configure `VITE_API_BASE_URL` in the frontend environment.
+## Environment Variables
 
-## 9. Running Tests
+| Variable | Description |
+|---|---|
+| `DATABASE_URL` | PostgreSQL connection string |
+| `GEMINI_API_KEY` | Google Gemini API key |
+| `GEMINI_MODEL` | Gemini model name |
+| `DUFFEL_ACCESS_TOKEN` | Duffel Test Mode API token |
+| `DEMO_ACCESS_PASSWORD` | Shared demo application password |
+| `FRONTEND_ORIGIN` | Allowed frontend origin for CORS |
+| `VITE_API_BASE_URL` | Backend API base URL for frontend |
 
-From the `backend` directory, activate the virtual environment and run:
+**Security:** Keep all secret environment variables in local environment files or hosting-provider settings. Do not expose backend secrets through frontend variables or commit them to GitHub.
 
-```powershell
-python -m pytest -q
+## API Overview
+
+The backend provides REST API functionality for:
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | Backend health check |
+| `POST /auth/verify` | Verify demo access password |
+| `/customers` | Customer management |
+| `/airlines` | Airline management |
+| `/flights/search` | Search flight offers |
+| `/bookings` | Booking operations |
+| `/agent/chat` | AI assistant interaction |
+| Agent booking routes | Offer selection, passenger details, summaries, and approval |
+| `/bookings/{id}/reconcile` | Booking reconciliation |
+
+Interactive API documentation is available through FastAPI's Swagger UI at `/docs` when accessible.
+
+## Testing
+
+Backend automated tests are implemented using Pytest.
+
+Run the backend test suite from the `backend` directory:
+
+```bash
+pytest -q
 ```
 
-The latest verified backend test run before this documentation update completed with **118 passing tests**.
+The project has achieved **119 passing backend tests** in its latest recorded full test run.
 
-To create a production frontend build:
+Frontend production build:
 
-```powershell
+```bash
 cd frontend
-
 npm run build
 ```
 
-The generated frontend build is placed in the `frontend/dist` directory.
+## Production Deployment
 
-## 10. Booking Workflow and Test Mode Limitations
+The application is deployed using the following services:
 
-The current demonstration uses Duffel Test Mode.
+| Service | Platform |
+|---|---|
+| Frontend | Vercel |
+| Backend | Render |
+| Database | Neon PostgreSQL |
+| Source Repository | GitHub |
 
-The booking workflow is:
+### Production URLs
 
-1. Search for available flight offers.
-2. Select an offer.
-3. Provide passenger information.
-4. Review the booking summary.
-5. Explicitly approve the booking.
-6. Submit the request to Duffel Test Mode.
-7. Store the resulting booking information locally.
+- Frontend: https://airline-system-gilt.vercel.app
+- Backend: https://airline-system-3yo0.onrender.com
 
-The application uses a test hold-order workflow. A successful test hold must **not** be interpreted as a paid booking, confirmed ticket issuance, or a real-world flight reservation.
+### Production Configuration
 
-No real-money payment or live ticket issuance is part of the current demonstration.
+**Vercel**
+- Root Directory: `frontend`
+- Framework: Vite
+- Build Command: `npm run build`
+- Output Directory: `dist`
+- Environment Variable: `VITE_API_BASE_URL`
 
-## 11. Security and Responsible Use
+**Render**
+- Root Directory: `backend`
+- Build Command: `pip install -r requirements-lock.txt`
+- Start Command:
 
-- API credentials are stored in local environment configuration.
-- Test Mode credentials are required for the current provider integration.
-- Passenger information is validated by the backend.
-- Booking creation requires explicit user approval.
-- Recovery logic is designed to avoid blindly creating another provider order when an earlier result is uncertain.
-- AI-assisted flight search is separated from the explicit booking-approval process.
+```bash
+alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+```
 
-Use synthetic passenger information when demonstrating or testing the application. Do not publish private credentials or passenger information.
+- Environment Variable: `FRONTEND_ORIGIN` set to the deployed Vercel frontend URL.
 
-## 12. Current Scope and Limitations
+**Neon**
+- Provides the PostgreSQL database used by the backend.
 
-The implemented project focuses on demonstrating an integrated AI-assisted flight-search and booking workflow.
+## Limitations
 
-Current limitations:
+- Duffel integration currently operates in Test Mode.
+- Real ticket issuance and real payment processing are not supported.
+- The deployed application uses shared demo-password authentication for academic demonstration.
+- Airline-specific integrations with AirSial and Airblue are not implemented in the current version.
 
-- Duffel Test Mode is used instead of a live airline booking environment.
-- Test orders do not represent real ticket issuance.
-- Real-money payment processing is not implemented.
-- AirSial and Airblue integrations are not part of the current implementation.
-- Production deployment, live airline authorization, and production-grade operational controls are outside the current demonstration scope.
+## Future Scope
 
-## 13. Future Scope
+- Integration with additional airline reservation systems, including AirSial and Airblue.
+- Real airline booking integrations, subject to provider access and authorization.
+- Secure user accounts and role-based access control.
+- Real payment gateway integration.
+- Automated ticket and itinerary document generation.
+- Advanced reporting and analytics.
+- Improved booking recovery and operational monitoring.
 
-Potential future improvements include:
+## Academic Project
 
-- Authorized integration with AirSial and Airblue, subject to official API availability and permission.
-- Live booking-provider integration.
-- Secure payment gateway integration.
-- Real ticket issuance and booking-status synchronization.
-- Email notifications and booking confirmations.
-- Additional reporting and analytics.
-- Production deployment and monitoring.
+**Project Title:** AI-Powered Airline Ticketing and Automation System
 
-These are proposed future enhancements, not claims about existing functionality.
+**Project Type:** Final Year Project (FYP)
 
-## 14. Supporting Documentation
+**Developer:** Asghar Hussain
 
-Additional project reference material is available in the backend directory:
-
-- `backend/docs/architecture-validation.md` — architecture decisions and validation.
-- `backend/docs/data-dictionary.md` — database entity descriptions.
-- `backend/docs/implementation-plan.md` — implementation planning.
-- `backend/docs/demo-booking-implementation.md` — demo booking notes; review against the current hold-order implementation before relying on older details.
-- `backend/database/erd.mmd` — database entity relationship diagram.
-- `backend/database/schema.sql` — reference database schema.
-- `backend/tests/` — backend automated tests.
+**Purpose:** Academic research, development, and demonstration of AI-assisted airline ticketing automation.
 
 ---
 
-## Project Information
+## License
 
-**Project:** AI-Powered Airline Ticketing and Automation System
-**Project Type:** Final Year Project (FYP)
-**Repository:** https://github.com/Asgharhussainparvi/airline_system
-**Primary Demonstration:** Gemini-assisted flight search and Duffel Test Mode booking workflow
+This project is developed for academic purposes. All third-party services, APIs, frameworks, and libraries remain subject to their respective licenses and terms of service.
