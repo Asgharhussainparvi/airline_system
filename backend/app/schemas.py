@@ -112,13 +112,11 @@ class PassengerInput(BaseModel):
     @field_validator("phone_number")
     @classmethod
     def validate_phone_number(cls, value: str) -> str:
-        if not re.fullmatch(r"\+?[0-9\s().-]{5,40}", value):
-            raise ValueError("Invalid phone number format.")
-
-        digit_count = sum(character.isdigit() for character in value)
-
-        if not 5 <= digit_count <= 20:
-            raise ValueError("Phone number must contain 5 to 20 digits.")
+        if not re.fullmatch(r"\+[1-9]\d{7,14}", value):
+            raise ValueError(
+                "Phone number must use international format, "
+                "for example +923001234567."
+            )
 
         return value
 
@@ -157,13 +155,11 @@ class AgentPassengerInput(BaseModel):
     @field_validator("phone_number")
     @classmethod
     def validate_phone_number(cls, value: str) -> str:
-        if not re.fullmatch(r"\+?[0-9\s().-]{5,40}", value):
-            raise ValueError("Invalid phone number format.")
-
-        digit_count = sum(character.isdigit() for character in value)
-
-        if not 5 <= digit_count <= 20:
-            raise ValueError("Phone number must contain 5 to 20 digits.")
+        if not re.fullmatch(r"\+[1-9]\d{7,14}", value):
+            raise ValueError(
+                "Phone number must use international format, "
+                "for example +923001234567."
+            )
 
         return value
 

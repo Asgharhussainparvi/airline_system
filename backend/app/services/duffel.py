@@ -63,6 +63,24 @@ class DuffelClient:
                     detail="Duffel resource not found.",
                 ) from exc
 
+            # This specific validation error confirms that Duffel
+            # rejected the passenger data.
+            if (
+                exc.response.status_code == 422
+                and error_code == "invalid_phone_number"
+            ):
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "code": "invalid_phone_number",
+                        "message": (
+                            "Duffel rejected the passenger phone number. "
+                            "Use a valid international phone number."
+                        ),
+                    },
+                ) from exc
+
+            # Other provider errors remain uncertain.
             raise HTTPException(
                 status_code=502,
                 detail=f"Duffel provider error: {detail}",

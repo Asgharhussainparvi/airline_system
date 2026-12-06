@@ -395,6 +395,9 @@ def test_approve_booking_successfully(client, db_session, monkeypatch):
     calls = []
 
     class FakeDuffelClient:
+        def __init__(self):
+            self.calls = []
+
         def create_order(self, offer_id, passengers, metadata=None):
             calls.append((offer_id, passengers, metadata))
 
@@ -659,3 +662,134 @@ def test_approve_booking_does_not_retry_after_unknown_outcome(
     assert bookings[0].provider_payload["recovery_state"] == (
         "creation_outcome_unknown"
     )
+
+
+def test_approve_booking_retries_after_definite_phone_rejection(
+    client, db_session, monkeypatch
+):
+    conversation = create_approval_ready_conversation(db_session)
+
+    class FakeDuffelClient:
+        calls = []
+
+        def create_order(self, offer_id, passengers, metadata=None):
+            self.calls.append({
+                "offer_id": offer_id,
+                "passengers": passengers,
+                "metadata": metadata,
+            })
+
+            if len(self.calls) == 1:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "code": "invalid_phone_number",
+                        "message": "Invalid passenger phone number.",
+                    },
+                )
+
+            return {
+                "id": "ord_corrected_phone_001",
+                "booking_reference": "PHONE123",
+                "total_currency": "EUR",
+                "total_amount": "250.00",
+                "live_mode": False,
+            }
+
+    fake_client = FakeDuffelClient()
+
+    monkeypatch.setattr(
+        agent_router,
+        "DuffelClient",
+        lambda: fake_client,
+    )
+
+    approval_url = (
+        f"/agent/conversations/{conversation.id}/approve-booking"
+    )
+
+    # First attempt: Duffel definitely rejects the phone number.
+    first_response = client.post(
+        approval_url,
+        json={"confirm": True},
+    )
+
+    assert first_response.status_code == 422
+    assert len(fake_client.calls) == 1
+
+    db_session.refresh(conversation)
+
+    original_booking_id = conversation.booking_id
+    assert original_booking_id is not None
+
+    booking = db_session.get(Booking, original_booking_id)
+
+    assert booking is not None
+    assert booking.provider_payload["recovery_state"] == (
+        "creation_rejected"
+    )
+
+    # Correct the passenger phone through the actual API endpoint.
+    passenger_response = client.post(
+        f"/agent/conversations/{conversation.id}/passengers",
+        json={
+            "passengers": [
+                {
+                    "given_name": "Test",
+                    "family_name": "Passenger",
+                    "born_on": "1995-05-15",
+                    "title": "mr",
+                    "gender": "male",
+                    "email": "test@example.com",
+                    "phone_number": "+923111234567",
+                }
+            ]
+        },
+    )
+
+    assert passenger_response.status_code == 200
+
+    # Second attempt: reuse the same booking intent.
+    second_response = client.post(
+        approval_url,
+        json={"confirm": True},
+    )
+
+    assert second_response.status_code == 200
+
+    second_data = second_response.json()
+
+    assert str(second_data["booking_id"]) == str(original_booking_id)
+    assert second_data["provider_reference"] == "PHONE123"
+    assert len(fake_client.calls) == 2
+
+    # Verify the corrected phone reached Duffel.
+    assert fake_client.calls[1]["passengers"][0]["phone_number"] == (
+        "+923111234567"
+    )
+
+    # Both attempts must use the same local booking ID in metadata.
+    assert fake_client.calls[0]["metadata"] == {
+        "local_booking_id": str(original_booking_id),
+    }
+    assert fake_client.calls[1]["metadata"] == {
+        "local_booking_id": str(original_booking_id),
+    }
+
+    # Verify there is still exactly one local booking.
+    bookings = db_session.scalars(
+        select(Booking).where(
+            Booking.offer_id == "off_test_approval_001"
+        )
+    ).all()
+
+    assert len(bookings) == 1
+    assert bookings[0].id == original_booking_id
+
+    db_session.refresh(booking)
+
+    assert booking.provider_payload["recovery_state"] == "completed"
+    assert booking.provider_reference == "PHONE123"
+
+    assert len(booking.passengers) == 1
+    assert booking.passengers[0].phone_number == "+923111234567"

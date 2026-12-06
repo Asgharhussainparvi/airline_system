@@ -2,8 +2,12 @@
 import pytest
 from pydantic import ValidationError
 
-from app.schemas import BookingCreate, FlightSearchRequest, PassengerInput
-
+from app.schemas import (
+    AgentPassengerInput,
+    BookingCreate,
+    FlightSearchRequest,
+    PassengerInput,
+)
 
 def valid_passenger_data() -> dict:
     return {
@@ -92,3 +96,57 @@ def test_passenger_rejects_blank_name() -> None:
 
     with pytest.raises(ValidationError):
         PassengerInput(**data)
+
+@pytest.mark.parametrize(
+    "phone",
+    [
+        "+923001234567",
+        "+441234567890",
+        "+971501234567",
+    ],
+)
+def test_passenger_accepts_e164_phone_numbers(phone: str) -> None:
+    data = valid_passenger_data()
+    data["phone_number"] = phone
+
+    payload = PassengerInput(**data)
+
+    assert payload.phone_number == phone
+
+
+@pytest.mark.parametrize(
+    "phone",
+    [
+        "03001234567",
+        "923001234567",
+        "+0123456789",
+        "+92300 1234567",
+        "+92300-1234567",
+        "+1234567",
+        "+1234567890123456",
+    ],
+)
+def test_passenger_rejects_non_e164_phone_numbers(phone: str) -> None:
+    data = valid_passenger_data()
+    data["phone_number"] = phone
+
+    with pytest.raises(ValidationError):
+        PassengerInput(**data)
+
+
+def test_agent_passenger_accepts_e164_phone_number() -> None:
+    data = valid_passenger_data()
+    data.pop("provider_passenger_id")
+
+    payload = AgentPassengerInput(**data)
+
+    assert payload.phone_number == "+441234567890"
+
+
+def test_agent_passenger_rejects_local_phone_number() -> None:
+    data = valid_passenger_data()
+    data.pop("provider_passenger_id")
+    data["phone_number"] = "03001234567"
+
+    with pytest.raises(ValidationError):
+        AgentPassengerInput(**data)

@@ -229,3 +229,51 @@ def test_list_orders_handles_provider_error(
         duffel_client.list_orders("off_001")
 
     assert exc_info.value.status_code == 502
+
+
+def test_request_preserves_invalid_phone_validation_error(
+    duffel_client, monkeypatch
+):
+    request = httpx.Request(
+        "POST",
+        "https://api.duffel.com/air/orders",
+    )
+
+    response = httpx.Response(
+        422,
+        request=request,
+        json={
+            "errors": [
+                {
+                    "type": "validation_error",
+                    "code": "invalid_phone_number",
+                    "message": "Field 'phone_number' is invalid",
+                }
+            ]
+        },
+    )
+
+    def fake_request(method, path, **kwargs):
+        return response
+
+    monkeypatch.setattr(
+        duffel_client.client,
+        "request",
+        fake_request,
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        duffel_client.request(
+            "POST",
+            "/air/orders",
+            json={"data": {}},
+        )
+
+    assert exc_info.value.status_code == 422
+    assert exc_info.value.detail == {
+        "code": "invalid_phone_number",
+        "message": (
+            "Duffel rejected the passenger phone number. "
+            "Use a valid international phone number."
+        ),
+    }

@@ -1,23 +1,23 @@
+import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agent.orchestrator import AirlineAgent
+from app.agent.tools import is_hold_eligible
 from app.db import get_db
 from app.models import AgentConversation, AgentPassengerDraft, Booking, Passenger
 from app.schemas import (
+    AgentBookingApprovalRequest,
     AgentChatRequest,
     AgentChatResponse,
     AgentOfferSelectionRequest,
     AgentOfferSelectionResponse,
     AgentPassengerDetailsRequest,
-    AgentBookingApprovalRequest
 )
-from sqlalchemy import select
 from app.services.duffel import DuffelClient
-import logging
-from app.agent.tools import is_hold_eligible
 
 router = APIRouter(prefix="/agent", tags=["AI Agent"])
 logger = logging.getLogger(__name__)
@@ -218,7 +218,8 @@ def save_agent_passengers(
 
         for draft in existing_drafts:
             db.delete(draft)
-
+        # Delete existing drafts in the database before inserting replacements.
+        db.flush()
         for passenger_data, provider_id in zip(
             payload.passengers,
             provider_passenger_ids,
@@ -329,9 +330,9 @@ def approve_agent_booking(
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found.")
 
-    # Return existing booking instead of creating another order.
+    # Reuse an existing intent only after a definite provider rejection.
+    booking = None
 
-    # Never create another provider order if an intent already exists.
     if conversation.booking_id is not None:
         existing_booking = db.get(Booking, conversation.booking_id)
 
@@ -354,16 +355,46 @@ def approve_agent_booking(
                 detail=(
                     "A booking creation attempt is already recorded, "
                     "but its provider outcome is not confirmed. "
-                    "Do not retry automatically. Reconciliation is required."
+                    "Reconciliation is required before retrying."
                 ),
             )
 
-        return {
-            "booking_id": existing_booking.id,
-            "provider_reference": existing_booking.provider_reference,
-            "status": existing_booking.status,
-            "message": "A booking has already been created for this conversation.",
-        }
+        if recovery_state == "creation_rejected":
+            if (
+                existing_booking.provider != "duffel_test"
+                or existing_booking.offer_id != conversation.selected_offer_id
+                or existing_booking.provider_reference is not None
+                or existing_booking.live_mode
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Existing rejected booking cannot be safely retried.",
+                )
+
+            booking = existing_booking
+
+        elif (
+            recovery_state == "completed"
+            or existing_booking.provider_reference is not None
+        ):
+            return {
+                "booking_id": existing_booking.id,
+                "provider_reference": existing_booking.provider_reference,
+                "status": existing_booking.status,
+                "message": (
+                    "A booking has already been created for this conversation."
+                ),
+            }
+
+        else:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Existing booking intent has an unrecognized state. "
+                    "Manual review is required."
+                ),
+            )
+    # Never create another provider order if an intent already exists.
 
     if not conversation.selected_offer_id:
         raise HTTPException(
@@ -453,22 +484,8 @@ def approve_agent_booking(
         passenger_payload.append(passenger_data)
 
 
-    # Step 1: Persist the booking intent BEFORE calling Duffel.
-    booking = Booking(
-        customer_id=None,
-        provider="duffel_test",
-        provider_reference=None,
-        offer_id=conversation.selected_offer_id,
-        status="created",
-        currency=None,
-        total_amount=None,
-        live_mode=False,
-        provider_payload={
-            "recovery_state": "creation_pending",
-        },
-    )
-
-    booking.passengers = [
+    # Step 1: Create a booking intent or reuse a definitely rejected one.
+    passenger_records = [
         Passenger(
             provider_passenger_id=draft.provider_passenger_id,
             given_name=draft.given_name,
@@ -482,12 +499,35 @@ def approve_agent_booking(
         for draft in drafts
     ]
 
-    db.add(booking)
-    db.flush()
+    if booking is None:
+        booking = Booking(
+            customer_id=None,
+            provider="duffel_test",
+            provider_reference=None,
+            offer_id=conversation.selected_offer_id,
+            status="created",
+            currency=None,
+            total_amount=None,
+            live_mode=False,
+            provider_payload={
+                "recovery_state": "creation_pending",
+            },
+        )
+        booking.passengers = passenger_records
+        db.add(booking)
 
+    else:
+        # A definite rejection permits corrected passenger details
+        # to replace the old records without creating a new booking.
+        booking.passengers = passenger_records
+        booking.provider_payload = {
+            "recovery_state": "creation_pending",
+        }
+
+    db.flush()
     conversation.booking_id = booking.id
 
-    # This commit makes the intent durable before the external request.
+    # Persist before making the external provider request.
     db.commit()
     db.refresh(booking)
 
@@ -501,19 +541,39 @@ def approve_agent_booking(
             },
         )
     except Exception as exc:
-        # Log safe diagnostic information without exposing passenger data.
         logger.error(
             "Agent booking creation failed. exception_type=%s status_code=%s",
             type(exc).__name__,
             getattr(exc, "status_code", None),
         )
 
-        # Preserve the intent and prevent automatic duplicate attempts.
         db.rollback()
-
         saved_booking = db.get(Booking, booking.id)
 
+        is_definite_phone_rejection = (
+            isinstance(exc, HTTPException)
+            and exc.status_code == 422
+            and isinstance(exc.detail, dict)
+            and exc.detail.get("code") == "invalid_phone_number"
+        )
+
         if saved_booking is not None:
+            if is_definite_phone_rejection:
+                saved_booking.provider_payload = {
+                    "recovery_state": "creation_rejected",
+                    "provider_error_code": "invalid_phone_number",
+                }
+                db.commit()
+
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        "Duffel rejected the passenger phone number. "
+                        "Please correct it using international format "
+                        "and submit the booking again."
+                    ),
+                ) from exc
+
             saved_booking.provider_payload = {
                 "recovery_state": "creation_outcome_unknown",
             }
