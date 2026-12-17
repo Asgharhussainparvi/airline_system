@@ -29,6 +29,19 @@ def get_database_url(*, migration: bool = False) -> URL:
     if url.get_backend_name() != "postgresql":
         raise RuntimeError("DATABASE_URL must use PostgreSQL.")
 
+    expected_host = os.getenv("EXPECTED_DATABASE_HOST")
+    expected_name = os.getenv("EXPECTED_DATABASE_NAME")
+    if expected_host or expected_name:
+        if not expected_host or not expected_name:
+            raise RuntimeError("Set both EXPECTED_DATABASE_HOST and EXPECTED_DATABASE_NAME.")
+        if migration and not os.getenv("MIGRATION_DATABASE_URL"):
+            raise RuntimeError("Set MIGRATION_DATABASE_URL to the direct database connection.")
+        pooled_host = expected_host.replace(".", "-pooler.", 1)
+        allowed_hosts = {expected_host} if migration else {expected_host, pooled_host}
+        connection_overrides = {"host", "hostaddr", "dbname", "service"}
+        if url.host not in allowed_hosts or url.database != expected_name or connection_overrides.intersection(url.query):
+            raise RuntimeError("PostgreSQL connection does not match the expected database target.")
+
     return url
 
 

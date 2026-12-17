@@ -9,6 +9,7 @@ Start with [backend/.env.example](backend/.env.example) and [frontend/.env.examp
 | `APP_ENV` | Set `production` on hosted environments to require Secure refresh cookies and disable public API documentation. |
 | `FRONTEND_ORIGIN` | Exact permitted browser origins, comma separated, with no paths. |
 | `PUBLIC_FRONTEND_URL` | Browser origin for activation links and password reset emails. |
+| `EXPECTED_DATABASE_HOST`, `EXPECTED_DATABASE_NAME` | Optional database target check. Set both to the direct Neon hostname and database name. The app accepts the matching pooled hostname. Alembic requires `MIGRATION_DATABASE_URL` with the direct hostname. |
 | `ACCOUNT_MAIL_TRANSPORT` | Set to `mailtrap` for HTTPS live sending on Render Free. Defaults to `smtp` for existing deployments and Email Sandbox. |
 | `MAILTRAP_API_TOKEN`, `MAILTRAP_FROM_EMAIL` | Live transactional API token and sender address on a verified Mailtrap sending domain. Set these in Render secrets. |
 | `MAILTRAP_REGION` | `global` by default. Set to `eu` for a Mailtrap EU account. |
