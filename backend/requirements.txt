@@ -8,3 +8,4 @@ python-dotenv
 google-genai
 SQLAlchemy
 alembic
+reportlab

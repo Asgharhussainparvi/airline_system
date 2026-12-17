@@ -195,6 +195,7 @@ class BookingRead(BaseModel):
     currency: str | None
     total_amount: str | None
     live_mode: bool
+    departing_at: datetime | None = None
     created_at: datetime
     passengers: list[PassengerRead]
     recovery_state: str | None = None
@@ -227,6 +228,7 @@ class BookingRead(BaseModel):
             "currency",
             "total_amount",
             "live_mode",
+            "departing_at",
             "created_at",
             "passengers",
         )

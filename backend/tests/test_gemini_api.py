@@ -18,7 +18,8 @@ class FakeInteractions:
 
 
 class FakeClient:
-    def __init__(self, api_key):
+    def __init__(self, api_key, http_options):
+        assert http_options["timeout"] == 20_000
         assert api_key == "test-api-key"
         self.interactions = FakeInteractions()
 

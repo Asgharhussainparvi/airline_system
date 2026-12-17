@@ -1,0 +1,9 @@
+# Database migration plan
+
+Apply the revision chain with Alembic using a direct staging Neon connection and an independently backed-up database branch. The existing head is `1016ce337259`. The application uses a separate pooled connection. Compare row counts and sample booking recovery states before and after the upgrade.
+
+Revision `e48b02aa613d` adds identities, permissions, sessions, token digests, audit events, cancellation requests, financial records, saved travelers and notifications. It adds nullable booking analytics and conversation ownership columns plus filtered-list indexes. Valid legacy booking totals are copied to `NUMERIC(18,6)`; the original provider value is retained for compatibility. Revision `d7a6c28b95ab` adds support requests and grants the corresponding permission to administrators, managers and support agents.
+
+Existing customer emails can be null, duplicated or unverified. Self-registration creates a new profile. Any legacy link requires separate evidence of ownership and a reviewed operator action. Preserve existing foreign keys, bookings, passenger drafts and provider payloads during the upgrade. Older conversations without an owner need reviewed attribution before users can open them. The `scripts.link_legacy_customer` command supports a reviewed mapping from a verified account to a legacy customer UUID when the new profile has no booking, traveler or conversation activity. It leaves both customer records intact. Older trips may lack a usable departure timestamp or carrier. Their bookings remain accessible in history.
+
+Run `alembic current`, `alembic upgrade head`, then `alembic current` and smoke-test both roles. Keep the source release available for an application rollback. The new revisions are forward-only because a downgrade could delete newly written records. Assess a database restore on staging before applying a release rollback and account for writes since the restore point.

@@ -14,9 +14,9 @@ class Base(DeclarativeBase):
     """Base class for application database models."""
 
 
-def get_database_url() -> URL:
+def get_database_url(*, migration: bool = False) -> URL:
     """Read the PostgreSQL connection URL from the environment."""
-    database_url = os.getenv("DATABASE_URL")
+    database_url = (os.getenv("MIGRATION_DATABASE_URL") if migration else None) or os.getenv("DATABASE_URL")
 
     if not database_url:
         raise RuntimeError(
@@ -35,7 +35,11 @@ def get_database_url() -> URL:
 engine = create_engine(
     get_database_url(),
     pool_pre_ping=True,
-    connect_args={"connect_timeout": 5},
+    pool_size=4,
+    max_overflow=2,
+    pool_timeout=8,
+    pool_recycle=300,
+    connect_args={"connect_timeout": 5, "prepare_threshold": None},
 )
 
 SessionLocal = sessionmaker(

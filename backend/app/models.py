@@ -1,18 +1,21 @@
 import uuid
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
     JSON,
+    Index,
+    Numeric,
     String,
     UniqueConstraint,
     func,
     text,
 )
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
 from app.db import Base
 
@@ -40,7 +43,13 @@ class Airline(Base):
 
 class Booking(Base):
     __tablename__ = "bookings"
-    __table_args__ = (CheckConstraint("status IN ('created', 'confirmed', 'failed', 'cancelled')", name="ck_bookings_status"),)
+    __table_args__ = (
+        CheckConstraint("status IN ('created', 'confirmed', 'failed', 'cancelled')", name="ck_bookings_status"),
+        Index("ix_bookings_customer_created", "customer_id", "created_at"),
+        Index("ix_bookings_customer_departure", "customer_id", "departing_at"),
+        Index("ix_bookings_status_created", "status", "created_at"),
+        Index("ix_bookings_created_at", "created_at"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4, server_default=text("gen_random_uuid()"))
     customer_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("customers.id", ondelete="SET NULL"), nullable=True)
@@ -59,10 +68,36 @@ class Booking(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="created")
     currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
     total_amount: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    booking_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 6))
+    departing_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    marketing_airline: Mapped[str | None] = mapped_column(String(3))
     live_mode: Mapped[bool] = mapped_column(default=False, nullable=False, server_default=text("false"))
     provider_payload: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     passengers: Mapped[list["Passenger"]] = relationship(back_populates="booking", cascade="all, delete-orphan")
+
+    @validates("total_amount")
+    def normalize_booking_amount(self, key: str, value: str | None) -> str | None:
+        self.booking_amount = None
+        if value is not None:
+            try:
+                amount = Decimal(value)
+                if amount.is_finite() and 0 <= amount < Decimal("1000000000000"):
+                    self.booking_amount = amount
+            except (InvalidOperation, TypeError):
+                pass
+        return value
+
+    @validates("provider_payload")
+    def set_itinerary_metadata(self, key: str, payload: dict) -> dict:
+        if isinstance(payload, dict) and payload.get("slices"):
+            from app.services.itinerary import first_departure, itinerary_segments
+
+            self.departing_at = first_departure(payload)
+            segments = itinerary_segments(payload)
+            airline = segments[0]["airline_code"] if segments else None
+            self.marketing_airline = airline if isinstance(airline, str) and len(airline) <= 3 else None
+        return payload
 
 
 class Passenger(Base):
@@ -110,6 +145,8 @@ class AgentConversation(Base):
         nullable=True,
     )
 
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+
     booking_id: Mapped[uuid.UUID | None] = mapped_column(
     UUID(as_uuid=True),
     ForeignKey(
@@ -118,7 +155,6 @@ class AgentConversation(Base):
         name="fk_agent_conversations_booking_id_bookings",
     ),
     nullable=True,
-    unique=True,
     )
 
     created_at: Mapped[datetime] = mapped_column(
