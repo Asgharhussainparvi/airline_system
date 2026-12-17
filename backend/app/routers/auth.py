@@ -3,7 +3,7 @@ from datetime import timedelta
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
@@ -99,6 +99,15 @@ def account_token(db: Session, user: User, purpose: str) -> str:
     return token
 
 
+def deliver_reset_link(email: str, token: str) -> None:
+    try:
+        send_account_link(email, token, "reset")
+    except HTTPException as exc:
+        if exc.status_code != 503:
+            raise
+        # The mail service logs the failure without recipient or token details.
+
+
 @router.post("/register", status_code=202)
 def register(payload: Registration, request: Request, db: Db):
     require_mail()
@@ -182,7 +191,7 @@ def me(principal: Account):
 
 
 @router.post("/forgot-password", status_code=202)
-def forgot_password(payload: EmailInput, request: Request, db: Db):
+def forgot_password(payload: EmailInput, request: Request, db: Db, tasks: BackgroundTasks):
     require_mail()
     email = str(payload.email).lower()
     limit(request, db, "reset-request", email, maximum=4)
@@ -190,7 +199,7 @@ def forgot_password(payload: EmailInput, request: Request, db: Db):
     if user and user.verified_at:
         token = account_token(db, user, "reset")
         db.commit()
-        send_account_link(email, token, "reset")
+        tasks.add_task(deliver_reset_link, email, token)
     return {"accepted": True}
 
 

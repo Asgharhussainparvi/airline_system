@@ -777,6 +777,7 @@ export function FlightSearchPage({ apiRequest, onBookingCreated, customers, cust
       }
       idempotencyKeyRef.current = null
     } catch (err) {
+      if (err.status === 422) idempotencyKeyRef.current = null
       setBookingError(
         err.message || 'Booking could not be completed. Please try again.'
       )

@@ -67,6 +67,37 @@ test('public registration sends an account link', async ({ page }) => {
   await expect(page.getByRole('status')).toContainText('send a link')
 })
 
+test('sign out waits for a refresh already in flight', async ({ page }) => {
+  await mockApi(page)
+  await Promise.all([page.waitForResponse('**/api/auth/refresh'), page.goto('/login')])
+
+  let releaseRefresh
+  const refreshMayFinish = new Promise(resolve => { releaseRefresh = resolve })
+  const events = []
+  await page.route('**/api/auth/refresh', async route => {
+    events.push('refresh-started')
+    await refreshMayFinish
+    events.push('refresh-finished')
+    await route.fulfill({ json: { access_token: 'rotated-session' } })
+  })
+  await page.route('**/api/auth/logout', async route => {
+    events.push('logout')
+    await route.fulfill({ status: 204 })
+  })
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { role: 'customer' } }))
+
+  const refreshStarted = page.waitForRequest('**/api/auth/refresh')
+  const refresh = page.evaluate(() => import('/src/api.js').then(api => api.apiRequest('/auth/me')))
+  await refreshStarted
+  await page.evaluate(async () => {
+    const api = await import('/src/api.js')
+    window.airlineTestLogout = api.logout()
+  })
+  releaseRefresh()
+  await Promise.all([refresh, page.evaluate(() => window.airlineTestLogout)])
+  expect(events).toEqual(['refresh-started', 'refresh-finished', 'logout'])
+})
+
 test('customer redirects from admin and opens an owned booking', async ({ page }) => {
   await mockApi(page, 'customer')
   await page.goto('/admin/employees')

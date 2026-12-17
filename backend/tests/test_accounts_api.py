@@ -1,6 +1,7 @@
 from datetime import timedelta
 from uuid import uuid4
 
+from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.accounts import PasswordToken, RolePermission, User, UserRole
@@ -88,6 +89,20 @@ def test_customer_registration_verifies_address_without_claiming_legacy_rows(ano
     assert sent[-1][2] == "reset"
     assert client.post("/auth/reset-password", json={"token": sent[-1][1], "password": PASSWORD + " new"}).status_code == 204
     assert client.get("/auth/me", headers=headers).status_code == 401
+
+
+def test_reset_email_delivery_failure_does_not_disclose_accounts(anonymous_client, db_session, monkeypatch):
+    user = account(db_session, "customer", "reset")
+    monkeypatch.setattr(auth, "require_mail", lambda: None)
+
+    def fail_delivery(*args):
+        raise HTTPException(503, "Account email delivery is unavailable.")
+
+    monkeypatch.setattr(auth, "send_account_link", fail_delivery)
+    known = anonymous_client.post("/auth/forgot-password", json={"email": user.email})
+    unknown = anonymous_client.post("/auth/forgot-password", json={"email": "absent@example.com"})
+    assert known.status_code == unknown.status_code == 202
+    assert known.json() == unknown.json() == {"accepted": True}
 
 
 def test_customer_bookings_profile_notifications_and_conversation_are_scoped(anonymous_client, db_session):

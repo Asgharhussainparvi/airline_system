@@ -55,6 +55,8 @@ def get_idempotent_replay(
 
     if recovery_state == "completed":
         return existing
+    if recovery_state == "creation_rejected":
+        raise HTTPException(422, existing.provider_payload["rejection_detail"])
 
     raise HTTPException(
         status_code=409,
@@ -201,6 +203,16 @@ def create_booking(
         db.rollback()
 
         saved_booking = db.get(Booking, booking.id)
+
+        if isinstance(exc, HTTPException) and exc.status_code == 422:
+            if saved_booking is not None:
+                saved_booking.status = "failed"
+                saved_booking.provider_payload = {
+                    "recovery_state": "creation_rejected",
+                    "rejection_detail": exc.detail,
+                }
+                db.commit()
+            raise
 
         if saved_booking is not None:
             saved_booking.provider_payload = {

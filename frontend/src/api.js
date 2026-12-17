@@ -1,6 +1,7 @@
 const base = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '')
 let accessToken
 let pendingRefresh
+let pendingLogout
 
 export function clearSession() {
   accessToken = null
@@ -31,6 +32,7 @@ async function fetchApi(path, { body, headers, ...options } = {}) {
 }
 
 function refreshSession() {
+  if (pendingLogout) return pendingLogout.then(() => refreshSession())
   if (!pendingRefresh) {
     const rotate = async () => {
       const response = await fetchApi('/auth/refresh', { method: 'POST' })
@@ -75,9 +77,18 @@ export async function login(body) {
   return apiRequest('/auth/me')
 }
 
-export async function logout() {
-  await publicRequest('/auth/logout')
-  clearSession()
+export function logout() {
+  if (!pendingLogout) {
+    const revoke = async () => {
+      await publicRequest('/auth/logout')
+      clearSession()
+    }
+    const operation = navigator.locks
+      ? navigator.locks.request('airline-session', revoke)
+      : Promise.resolve(pendingRefresh).catch(() => {}).then(revoke)
+    pendingLogout = operation.finally(() => { pendingLogout = null })
+  }
+  return pendingLogout
 }
 
 export async function download(path, filename) {
