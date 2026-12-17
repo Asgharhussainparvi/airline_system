@@ -11,6 +11,10 @@ from fastapi import HTTPException
 logger = logging.getLogger(__name__)
 
 
+class SandboxCredentialError(ValueError):
+    """A credential-format failure with a log-safe reason."""
+
+
 def clean_sandbox_credential(value: str | None) -> str | None:
     if value is None:
         return None
@@ -18,13 +22,14 @@ def clean_sandbox_credential(value: str | None) -> str | None:
     if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
         value = value[1:-1].strip()
     folded = value.lower()
-    if (
-        not value
-        or "*" in value
-        or (value.startswith("<") and value.endswith(">"))
-        or folded in {"your_username", "your_password", "your_sandbox_username", "your_sandbox_password"}
-    ):
-        raise ValueError("Missing SMTP credential")
+    if not value:
+        raise SandboxCredentialError("empty")
+    if "***" in value:
+        raise SandboxCredentialError("masked")
+    if (value.startswith("<") and value.endswith(">")) or folded in {
+        "your_username", "your_password", "your_sandbox_username", "your_sandbox_password"
+    }:
+        raise SandboxCredentialError("placeholder")
     return value
 
 
@@ -54,15 +59,22 @@ def send_account_link(email: str, token: str, purpose: str) -> None:
             "sandbox.smtp.mailtrap.io": "global",
             "sandbox.smtp.eu.mailtrap.io": "eu",
         }.get(host.lower(), "none")
+        step = "configure_port"
         port = int(os.getenv("SMTP_PORT", "587"))
+        if not 1 <= port <= 65535:
+            raise ValueError("Invalid SMTP port")
         username = os.getenv("SMTP_USERNAME")
         password = os.getenv("SMTP_PASSWORD")
         auth_method = os.getenv("SMTP_AUTH_METHOD", "")
         if sandbox_region != "none" and auth_method in {"login", "plain"}:
-            credentials = clean_sandbox_credential(username), clean_sandbox_credential(password)
-            normalized = credentials != (username, password)
-            username, password = credentials
-        if not 1 <= port <= 65535 or bool(username) != bool(password):
+            step = "configure_username"
+            clean_username = clean_sandbox_credential(username)
+            step = "configure_password"
+            clean_password = clean_sandbox_credential(password)
+            normalized = (clean_username, clean_password) != (username, password)
+            username, password = clean_username, clean_password
+        step = "configure_credentials"
+        if bool(username) != bool(password):
             raise ValueError("Invalid SMTP configuration")
 
         step = "connect"
@@ -98,9 +110,10 @@ def send_account_link(email: str, token: str, purpose: str) -> None:
             code = next(iter(exc.recipients.values()), (None,))[0]
         logger.warning(
             "account_email_smtp_error step=%s error_type=%s smtp_code=%s errno=%s "
-            "sandbox_region=%s auth_method=%s credentials_normalized=%s auth_mechanisms=%s",
+            "sandbox_region=%s auth_method=%s credentials_normalized=%s auth_mechanisms=%s validation=%s",
             step, type(exc).__name__, code, getattr(exc, "errno", None), sandbox_region,
             chosen_auth, normalized, ",".join(auth_mechanisms) or "none",
+            str(exc) if isinstance(exc, SandboxCredentialError) else "none",
         )
         if step == "disconnect":
             return
