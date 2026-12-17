@@ -9,13 +9,16 @@ Start with [backend/.env.example](backend/.env.example) and [frontend/.env.examp
 | `APP_ENV` | Set `production` on hosted environments to require Secure refresh cookies and disable public API documentation. |
 | `FRONTEND_ORIGIN` | Exact permitted browser origins, comma separated, with no paths. |
 | `PUBLIC_FRONTEND_URL` | Browser origin for activation links and password reset emails. |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` | SMTP server with STARTTLS, its port, and verified sender address. |
+| `ACCOUNT_MAIL_TRANSPORT` | Set to `mailtrap` for HTTPS live sending on Render Free. Defaults to `smtp` for existing deployments and Email Sandbox. |
+| `MAILTRAP_API_TOKEN`, `MAILTRAP_FROM_EMAIL` | Live transactional API token and sender address on a verified Mailtrap sending domain. Set these in Render secrets. |
+| `MAILTRAP_REGION` | `global` by default. Set to `eu` for a Mailtrap EU account. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` | SMTP server with STARTTLS, its port, and sender address when using SMTP. |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | SMTP credentials when the relay requires authentication. |
 | `DUFFEL_ACCESS_TOKEN` | Duffel Test Mode credential. |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Gemini key and model supporting the Interactions API. |
 | `VITE_API_BASE_URL` | Use `/api` behind the Vite or Vercel proxy. |
 
-No JWT signing secret is required because access, refresh and account-link credentials are opaque and validated against hashed values in PostgreSQL. Use a matching local hostname for the browser and Vite proxy, and real SMTP staging credentials to verify email delivery.
+No JWT signing secret is required because access, refresh and account-link credentials are opaque and validated against hashed values in PostgreSQL. Use a matching local hostname for the browser and Vite proxy. Verify live account email with a real recipient before production cutover. [Mailtrap domain setup](https://docs.mailtrap.io/general/sending-domain)
 
 ```sh
 cd backend

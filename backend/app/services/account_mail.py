@@ -5,10 +5,15 @@ import ssl
 from email.message import EmailMessage
 from urllib.parse import urlencode
 
+import httpx
 from fastapi import HTTPException
 
 
 logger = logging.getLogger(__name__)
+MAILTRAP_SEND_URLS = {
+    "global": "https://send.api.mailtrap.io/api/send",
+    "eu": "https://send.api.eu.mailtrap.io/api/send",
+}
 
 
 class SandboxCredentialError(ValueError):
@@ -34,8 +39,46 @@ def clean_sandbox_credential(value: str | None) -> str | None:
 
 
 def require_mail() -> None:
-    if not all(os.getenv(key) for key in ("SMTP_HOST", "SMTP_FROM", "PUBLIC_FRONTEND_URL")):
+    transport = os.getenv("ACCOUNT_MAIL_TRANSPORT", "smtp")
+    required = {
+        "smtp": ("SMTP_HOST", "SMTP_FROM"),
+        "mailtrap": ("MAILTRAP_API_TOKEN", "MAILTRAP_FROM_EMAIL"),
+    }.get(transport)
+    if required is None or not all(os.getenv(key, "").strip() for key in (*required, "PUBLIC_FRONTEND_URL")):
         raise HTTPException(503, "Account email delivery is unavailable.")
+    if transport == "mailtrap":
+        token = os.environ["MAILTRAP_API_TOKEN"].strip()
+        region = os.getenv("MAILTRAP_REGION", "global")
+        if region not in MAILTRAP_SEND_URLS or not all(33 <= ord(char) <= 126 for char in token):
+            raise HTTPException(503, "Account email delivery is unavailable.")
+
+
+def send_mailtrap(email: str, subject: str, body: str) -> None:
+    region = os.getenv("MAILTRAP_REGION", "global")
+    status = None
+    try:
+        response = httpx.post(
+            MAILTRAP_SEND_URLS[region],
+            headers={"Authorization": f"Bearer {os.environ['MAILTRAP_API_TOKEN'].strip()}"},
+            json={
+                "from": {"email": os.environ["MAILTRAP_FROM_EMAIL"].strip()},
+                "to": [{"email": email}],
+                "subject": subject,
+                "text": body,
+            },
+            timeout=8,
+            follow_redirects=False,
+        )
+        status = response.status_code
+        response.raise_for_status()
+        result = response.json()
+        if isinstance(result, dict) and result.get("success") is True:
+            return
+        error_type = "UnacceptedMessage"
+    except (httpx.HTTPError, ValueError) as exc:
+        error_type = type(exc).__name__
+    logger.warning("account_email_mailtrap_error error_type=%s http_status=%s region=%s", error_type, status, region)
+    raise HTTPException(503, "Account email delivery is unavailable.")
 
 
 def send_account_link(email: str, token: str, purpose: str) -> None:
@@ -43,11 +86,17 @@ def send_account_link(email: str, token: str, purpose: str) -> None:
     query = urlencode({"token": token})
     base = os.environ["PUBLIC_FRONTEND_URL"].rstrip("/")
     link = f"{base}/reset-password#{query}"
+    subject = "Set your AirlineAI password" if purpose == "activate" else "Reset your AirlineAI password"
+    body = f"Open this link within 30 minutes to choose a password:\n\n{link}\n\nIgnore this email if you did not request account access."
+    if os.getenv("ACCOUNT_MAIL_TRANSPORT", "smtp") == "mailtrap":
+        send_mailtrap(email, subject, body)
+        return
+
     mail = EmailMessage()
     mail["From"] = os.environ["SMTP_FROM"]
     mail["To"] = email
-    mail["Subject"] = "Set your AirlineAI password" if purpose == "activate" else "Reset your AirlineAI password"
-    mail.set_content(f"Open this link within 30 minutes to choose a password:\n\n{link}\n\nIgnore this email if you did not request account access.")
+    mail["Subject"] = subject
+    mail.set_content(body)
     step = "configuration"
     auth_mechanisms: tuple[str, ...] = ()
     sandbox_region = "none"

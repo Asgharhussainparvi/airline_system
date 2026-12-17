@@ -24,13 +24,9 @@ services:
         sync: false
       - key: GEMINI_MODEL
         sync: false
-      - key: SMTP_HOST
+      - key: ACCOUNT_MAIL_TRANSPORT
+        value: mailtrap
+      - key: MAILTRAP_API_TOKEN
         sync: false
-      - key: SMTP_PORT
-        sync: false
-      - key: SMTP_FROM
-        sync: false
-      - key: SMTP_USERNAME
-        sync: false
-      - key: SMTP_PASSWORD
+      - key: MAILTRAP_FROM_EMAIL
         sync: false
