@@ -1,5 +1,5 @@
 
-import json
+import re
 from typing import Any
 
 from fastapi import HTTPException
@@ -8,42 +8,62 @@ from app.agent.tools import search_flights_tool
 from app.services.gemini import GEMINI_REQUEST_ERRORS, GEMINI_TIMEOUT_ERRORS, GeminiService
 
 
-MAX_TOOL_ROUNDS = 4
-MAX_CONTEXT_CHARS = 32_000
+SAVED_TURNS = 6
+CONTEXT_TURNS = 3
+MAX_CONTEXT_REPLY_CHARS = 5_000
+
+ROUTE_SEARCH = re.compile(
+    r"(?:(?:find|search(?: for)?) (?:(?P<result_limit>[1-9]|10) (?:cheapest )?)?"
+    r"(?:(?P<cabin_class>economy|premium economy|business|first) )?flights? from )?"
+    r"(?P<origin>[a-z]{3}) to (?P<destination>[a-z]{3}) (?:on|for) "
+    r"(?P<departure_date>\d{4}-\d{2}-\d{2})(?:, (?P<adults>[1-9]) adults?)?[.!]?",
+    re.IGNORECASE | re.ASCII,
+)
 
 
-def recent_turns(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    starts = [index for index, item in enumerate(history) if item.get("type") == "user_input"]
-    if not starts:
-        return []
-    chosen = len(history)
-    for start in reversed(starts[-8:]):
-        if len(json.dumps(history[start:], default=str)) > MAX_CONTEXT_CHARS:
-            break
-        chosen = start
-    return history[chosen:]
+def text_step(kind: str, text: str) -> dict[str, Any]:
+    return {"type": kind, "content": [{"type": "text", "text": text}]}
 
-def sanitize_tool_result_for_gemini(
-    result: dict[str, Any],
-) -> dict[str, Any]:
-    """Remove private provider passenger IDs before sending results to Gemini."""
 
-    safe_result = dict(result)
-    offers = result.get("offers")
+def recent_turns(
+    history: list[dict[str, Any]], max_turns: int = SAVED_TURNS,
+) -> list[dict[str, Any]]:
+    """Extract visible messages from existing Gemini steps and retain whole turns."""
+    turns: list[list[dict[str, Any]]] = []
+    for step in history:
+        kind = step.get("type")
+        if kind not in ("user_input", "model_output"):
+            continue
+        text = " ".join(
+            part["text"] for part in step.get("content") or []
+            if part.get("type") == "text" and isinstance(part.get("text"), str)
+        )
+        if not text.strip():
+            continue
+        if kind == "user_input":
+            turns.append([])
+        if turns:
+            turns[-1].append(text_step(kind, text))
+    return [step for turn in turns[-max_turns:] for step in turn]
 
-    if isinstance(offers, list):
-        safe_result["offers"] = [
-            {
-                key: value
-                for key, value in offer.items()
-                if key != "passenger_ids"
-            }
-            if isinstance(offer, dict)
-            else offer
-            for offer in offers
-        ]
 
-    return safe_result
+def explicit_search(message: str) -> dict[str, Any] | None:
+    """Recognize a complete one-way request without asking the model to parse it."""
+    match = ROUTE_SEARCH.fullmatch(message)
+    if match is None:
+        return None
+    arguments = match.groupdict(default="")
+    search: dict[str, Any] = {
+        "origin": arguments["origin"].upper(),
+        "destination": arguments["destination"].upper(),
+        "departure_date": arguments["departure_date"],
+    }
+    if arguments["cabin_class"]:
+        search["cabin_class"] = arguments["cabin_class"].lower().replace(" ", "_")
+    for key in ("adults", "result_limit"):
+        if arguments[key]:
+            search[key] = int(arguments[key])
+    return search
 
 
 def format_flight_search_result(result: dict[str, Any]) -> str:
@@ -61,11 +81,7 @@ def format_flight_search_result(result: dict[str, Any]) -> str:
         )
 
     total_found = result.get("total_offers_found", len(offers))
-    returned = result.get("offers_returned", len(offers))
-    requested_limit = result.get(
-    "requested_result_limit",
-    len(offers),
-    )
+    requested_limit = result.get("requested_result_limit", len(offers))
 
     if (
         isinstance(requested_limit, int)
@@ -163,8 +179,8 @@ STRICT RULES:
 3. Never invent flight offers, prices, currencies, airlines, flight
    numbers, departure times, arrival times, baggage allowances or
    availability.
-4. Use ONLY the information returned by the search_flights tool
-   when describing flight results.
+4. Describe flights only using the search tool or factual flight summaries
+   already present in the conversation.
 5. Do not add details from your general knowledge or assumptions.
 6. If a requested detail is missing from the tool results, clearly
    say that the information is not available.
@@ -186,6 +202,8 @@ STRICT RULES:
     Pass that number as result_limit to search_flights.
     If the user does not specify a number, use 10.
     Never request more than 10 offers.
+17. Call search_flights at most once per message. If the user asks for
+    multiple searches, ask which one to run first.
 """
 
 
@@ -249,16 +267,9 @@ AVAILABLE_TOOLS = [
 
 
 class AirlineAgent:
-    """Gemini-powered agent with explicitly allowlisted tools."""
-
+    """Search Duffel directly when possible and use Gemini for natural language."""
 
     def __init__(self) -> None:
-        self.gemini = GeminiService()
-
-        self.available_functions = {
-            "search_flights": search_flights_tool,
-        }
-
         self.history: list[dict[str, Any]] = []
         self.flight_search_results: dict[str, Any] | None = None
         self.new_flight_search_performed = False
@@ -269,145 +280,80 @@ class AirlineAgent:
         conversation_history: list[dict[str, Any]] | None = None,
         previous_flight_search_results: dict[str, Any] | None = None,
     ) -> str:
-        if not message or not message.strip():
-            raise HTTPException(
-                status_code=422,
-                detail="Message cannot be empty."
-            )
-
+        message = message.strip()
+        if not message:
+            raise HTTPException(422, "Message cannot be empty.")
         if len(message) > 4000:
-            raise HTTPException(
-                status_code=422,
-                detail="Message is too long. Maximum length is 4000 characters."
-            )
+            raise HTTPException(422, "Message is too long. Maximum length is 4000 characters.")
+
         self.new_flight_search_performed = False
-        history: list[dict[str, Any]] = [
-            dict(item) for item in recent_turns(conversation_history or [])
-        ]
-
-        history.append({
-            "type": "user_input",
-            "content": [
-                {
-                    "type": "text",
-                    "text": message.strip()
-                }
+        self.flight_search_results = previous_flight_search_results
+        history = recent_turns(conversation_history or [])
+        user_step = text_step("user_input", message)
+        arguments = explicit_search(message)
+        if arguments is not None:
+            answer = self.search(arguments)
+        else:
+            context = [
+                text_step(step["type"], step["content"][0]["text"][:MAX_CONTEXT_REPLY_CHARS])
+                for step in recent_turns(history, CONTEXT_TURNS)
             ]
-        })
+            answer = self.ask_gemini([*context, user_step])
 
-        tool_rounds = 0
-        last_flight_search_result = previous_flight_search_results
+        self.history = recent_turns([*history, user_step, text_step("model_output", answer)])
+        return answer
+
+    def search(self, arguments: dict[str, Any]) -> str:
+        try:
+            result = search_flights_tool(arguments)
+        except HTTPException as exc:
+            if exc.status_code == 422:
+                return (
+                    "Please check the flight search details. Use two different airport "
+                    "codes and a valid departure date in YYYY-MM-DD format."
+                )
+            raise
+
+        if result.get("provider") != "duffel_test":
+            raise HTTPException(502, "The flight provider returned an invalid response.")
+        self.flight_search_results = result
+        self.new_flight_search_performed = True
+        return format_flight_search_result(result)
+
+    def ask_gemini(self, history: list[dict[str, Any]]) -> str:
+        gemini = GeminiService()
         generation_options = (
             {"generation_config": {"thinking_level": "low"}}
-            if self.gemini.model == "gemini-3.8-flash" else {}
+            if gemini.model == "gemini-3.8-flash" else {}
         )
         try:
-            while True:
-                interaction = self.gemini.client.interactions.create(
-                    model=self.gemini.model,
-                    input=history,
-                    tools=AVAILABLE_TOOLS,
-                    system_instruction=SYSTEM_INSTRUCTION,
-                    store=False,
-                    **generation_options,
-                )
-
-                function_calls = []
-
-                for step in interaction.steps or []:
-                    history.append(
-                        step.model_dump(
-                            mode="json",
-                            exclude_none=True
-                        )
-                    )
-
-                    if step.type == "function_call":
-                        function_calls.append(step)
-
-                if not function_calls:
-                    answer = interaction.output_text
-
-                    if not answer:
-                        raise HTTPException(
-                            status_code=502,
-                            detail="Gemini returned an empty response."
-                        )
-
-                    self.history = history
-                    self.flight_search_results = last_flight_search_result
-
-                    if self.new_flight_search_performed:
-                        return format_flight_search_result(
-                            last_flight_search_result
-                        )
-
-                    return answer
-
-                if tool_rounds >= MAX_TOOL_ROUNDS:
-                    raise HTTPException(
-                        status_code=502,
-                        detail="Maximum agent tool-call limit reached."
-                    )
-
-                for function_call in function_calls:
-                    function_name = function_call.name
-                    arguments = function_call.arguments or {}
-
-                    function = self.available_functions.get(
-                        function_name
-                    )
-
-                    if function is None:
-                        result = {
-                            "error": "Requested tool is not available."
-                        }
-
-                    elif not isinstance(arguments, dict):
-                        result = {
-                            "error": "Invalid tool arguments."
-                        }
-
-                    else:
-                        try:
-                            result = function(arguments)
-
-                            if (
-                                function_name == "search_flights"
-                                and isinstance(result, dict)
-                                and result.get("provider") == "duffel_test"
-                            ):
-                                last_flight_search_result = result
-                                self.new_flight_search_performed = True
-
-                        except HTTPException as exc:
-                            result = {
-                                "error": exc.detail
-                            }
-
-                    history.append({
-                        "type": "function_result",
-                        "name": function_name,
-                        "call_id": function_call.id,
-                        "result": [
-                            {
-                                "type": "text",
-                                "text": json.dumps(
-                                    sanitize_tool_result_for_gemini(result)
-                                    if function_name == "search_flights"
-                                    and isinstance(result, dict)
-                                    else result,
-                                    default=str,
-                                )
-                            }
-                        ]
-                    })
-
-                tool_rounds += 1
-
+            interaction = gemini.client.interactions.create(
+                model=gemini.model,
+                input=history,
+                tools=AVAILABLE_TOOLS,
+                system_instruction=SYSTEM_INSTRUCTION,
+                store=False,
+                **generation_options,
+            )
         except GEMINI_TIMEOUT_ERRORS as exc:
             raise HTTPException(504, "The travel assistant took too long to respond. Please try again.") from exc
         except GEMINI_REQUEST_ERRORS as exc:
             raise HTTPException(502, "The travel assistant is temporarily unavailable.") from exc
         finally:
-            self.gemini.close()
+            gemini.close()
+
+        calls = [step for step in interaction.steps or [] if step.type == "function_call"]
+        if len(calls) > 1:
+            return "Please choose one route and departure date to search first."
+        if calls:
+            call = calls[0]
+            if call.name != "search_flights":
+                return "The assistant can search for flights. That action is not available here."
+            if not isinstance(call.arguments, dict):
+                return "Please provide the departure airport, arrival airport and date."
+            return self.search(call.arguments)
+
+        answer = interaction.output_text
+        if not answer:
+            raise HTTPException(502, "The travel assistant returned an empty response.")
+        return answer

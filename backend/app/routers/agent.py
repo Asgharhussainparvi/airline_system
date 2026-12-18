@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.agent.orchestrator import AirlineAgent
+from app.agent.orchestrator import AirlineAgent, recent_turns
 from app.agent.tools import is_hold_eligible
 from app.db import get_db
 from app.models import AgentConversation, AgentPassengerDraft, Booking, Passenger
@@ -47,10 +47,11 @@ def conversations(
     db: Session = Depends(get_db),
     principal: Principal = Depends(require("assistant.use")),
     offset: int = Query(0, ge=0),
+    page_size: int = Query(30, ge=1, le=30),
 ):
     rows = db.execute(select(AgentConversation.id, AgentConversation.updated_at)
         .where(AgentConversation.owner_id == principal.id)
-        .order_by(AgentConversation.updated_at.desc(), AgentConversation.id).offset(offset).limit(30))
+        .order_by(AgentConversation.updated_at.desc(), AgentConversation.id).offset(offset).limit(page_size))
     return [{"id": conversation_id, "updated_at": updated_at} for conversation_id, updated_at in rows]
 
 
@@ -65,16 +66,8 @@ def read_conversation(
         raise HTTPException(404, "Conversation not found.")
     messages = []
     roles = {"user_input": "user", "model_output": "assistant"}
-    for step in conversation.messages:
-        role = roles.get(step.get("type"))
-        if role is None:
-            continue
-        content = " ".join(
-            part["text"] for part in step.get("content") or []
-            if part.get("type") == "text" and isinstance(part.get("text"), str)
-        )
-        if content:
-            messages.append({"role": role, "content": content})
+    for step in recent_turns(conversation.messages):
+        messages.append({"role": roles[step["type"]], "content": step["content"][0]["text"]})
     return {
         "messages": messages,
         "offers": public_offers(conversation.flight_search_results or {}),
@@ -97,7 +90,7 @@ def agent_chat(
         db.add(conversation)
         db.flush()
     else:
-        conversation = db.scalar(conversation_query(payload.conversation_id, principal))
+        conversation = db.scalar(conversation_query(payload.conversation_id, principal).with_for_update())
 
         if conversation is None:
             raise HTTPException(

@@ -16,7 +16,7 @@ import { timestamp, useResource } from './workspace-hooks'
 import './AgentChat.css'
 
 const suggestions = [
-  'Find 5 cheapest economy flights from KHI to DXB for 15 January 2027, 1 adult.',
+  'Find 5 cheapest economy flights from KHI to DXB on 2027-01-15, 1 adult.',
   'Find 3 cheapest flights from LHR to DXB for 20 February 2027.',
   'How can I search for flights using airport codes?',
 ]
@@ -180,7 +180,7 @@ const initialMessages = [
 function AgentChat({ apiRequest }) {
   const [messages, setMessages] = useState(initialMessages)
   const [historyRevision, setHistoryRevision] = useState(0)
-  const savedChats = useResource('/agent/conversations', historyRevision)
+  const savedChats = useResource('/agent/conversations?page_size=5', historyRevision)
   const [resuming, setResuming] = useState(false)
 
   const [input, setInput] = useState('')
@@ -279,7 +279,7 @@ function AgentChat({ apiRequest }) {
       })
 
       if (result.conversation_id) {
-        if (!conversationId) setHistoryRevision(historyRevision + 1)
+        setHistoryRevision(previous => previous + 1)
         setConversationId(result.conversation_id)
       }
 
@@ -433,14 +433,16 @@ function AgentChat({ apiRequest }) {
           </p>
         </div>
 
-        <span className="test-badge">GEMINI AI</span>
       </div>
 
       <div className="filter-row">
-        <label>Recent conversations
+        <label>Last 5 conversations
           <select value={conversationId || ''} disabled={resuming || sending || savingPassengers || approvingBooking || Boolean(selectingOfferId)}
             onChange={event => openConversation(event.target.value)}>
             <option value="">New conversation</option>
+            {conversationId && !savedChats.data?.some(row => row.id === conversationId) && (
+              <option value={conversationId}>Current conversation</option>
+            )}
             {savedChats.data?.map(row => <option value={row.id} key={row.id}>{timestamp(row.updated_at)}</option>)}
           </select>
         </label>
