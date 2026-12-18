@@ -6,6 +6,15 @@ from typing import Any
 
 from fastapi import HTTPException
 
+from app.agent.search_intent import (
+    DATE_TEXT,
+    FLIGHT_REQUEST,
+    NONSTOP,
+    ONE_WAY_ONLY,
+    ROUND_TRIP,
+    SAME_DATE,
+    requested_departure_dates,
+)
 from app.agent.tools import search_flights_tool
 from app.services.gemini import GEMINI_REQUEST_ERRORS, GEMINI_TIMEOUT_ERRORS, GeminiService
 
@@ -21,6 +30,7 @@ THINKING_LEVELS = {
     "gemini-3.8-flash": "low",
 }
 SEARCH_FORMAT = "You can search directly using airport codes and a date, for example LHE to DXB on YYYY-MM-DD."
+ASK_DEPARTURE_DATE = "What departure date should I search? Include the year, for example YYYY-MM-DD."
 
 ROUTE_SEARCH = re.compile(
     r"(?:(?:find|search(?: for)?) (?:(?P<result_limit>[1-9]|10) (?:cheapest )?)?"
@@ -85,6 +95,8 @@ def format_flight_search_result(result: dict[str, Any]) -> str:
     offers = result.get("offers", [])
 
     if not isinstance(offers, list) or not offers:
+        if result.get("nonstop_only"):
+            return "No nonstop flight offers were returned for this route and date."
         return (
             "No flight offers were returned for this search. "
             "Please try another date or route."
@@ -108,6 +120,8 @@ def format_flight_search_result(result: dict[str, Any]) -> str:
         "",
         "The following offers are presented in price order:",
     ]
+    if result.get("nonstop_only"):
+        lines.insert(5, "**Filter:** Nonstop flights only")
 
     for index, offer in enumerate(offers, start=1):
         if not isinstance(offer, dict):
@@ -214,6 +228,8 @@ STRICT RULES:
     Never request more than 10 offers.
 17. Call search_flights at most once per message. If the user asks for
     multiple searches, ask which one to run first.
+18. The tool searches one-way flights. For round trips, tell the user that
+    the two directions must be searched separately and do not call the tool.
 """
 
 
@@ -254,6 +270,10 @@ AVAILABLE_TOOLS = [
                         "business",
                         "first"
                     ]
+                },
+                "nonstop_only": {
+                    "type": "boolean",
+                    "description": "True when the traveler requires flights with no connections."
                 },
                 "result_limit": {
                 "type": "integer",
@@ -300,18 +320,50 @@ class AirlineAgent:
         self.flight_search_results = previous_flight_search_results
         history = recent_turns(conversation_history or [])
         user_step = text_step("user_input", message)
-        arguments = explicit_search(message)
-        if arguments is not None:
-            answer = self.search(arguments)
-        else:
-            context = [
-                text_step(step["type"], step["content"][0]["text"][:MAX_CONTEXT_REPLY_CHARS])
-                for step in recent_turns(history, CONTEXT_TURNS)
-            ]
-            answer = self.ask_gemini([*context, user_step])
-
+        context = recent_turns(history, CONTEXT_TURNS)
+        answer = self.answer(message, context, user_step)
         self.history = recent_turns([*history, user_step, text_step("model_output", answer)])
         return answer
+
+    def answer(
+        self, message: str, context: list[dict[str, Any]], user_step: dict[str, Any],
+    ) -> str:
+        if ROUND_TRIP.search(ONE_WAY_ONLY.sub("", message)):
+            return (
+                "I can search one-way flights. For a round trip, search the outbound "
+                "and return directions separately. Which direction would you like to search first?"
+            )
+        arguments = explicit_search(message)
+        if arguments is not None:
+            return self.search(arguments)
+
+        dates = requested_departure_dates(message)
+        if len(dates) > 1:
+            return "Which departure date should I search first? I can search one date at a time."
+        departure = next(iter(dates), None)
+        if (
+            departure is None
+            and not DATE_TEXT.search(message)
+            and (SAME_DATE.search(message) or not self.flight_search_results)
+        ):
+            for step in reversed(context):
+                if step["type"] == "user_input":
+                    earlier = requested_departure_dates(step["content"][0]["text"])
+                    if earlier:
+                        departure = next(iter(earlier)) if len(earlier) == 1 else None
+                        break
+        if departure is None and FLIGHT_REQUEST.search(message):
+            return ASK_DEPARTURE_DATE
+
+        model_history = [
+            text_step(step["type"], step["content"][0]["text"][:MAX_CONTEXT_REPLY_CHARS])
+            for step in context
+        ]
+        return self.ask_gemini(
+            [*model_history, user_step],
+            departure=departure,
+            nonstop_only=bool(NONSTOP.search(message)),
+        )
 
     def search(self, arguments: dict[str, Any]) -> str:
         try:
@@ -330,8 +382,14 @@ class AirlineAgent:
         self.new_flight_search_performed = True
         return format_flight_search_result(result)
 
-    def ask_gemini(self, history: list[dict[str, Any]]) -> str:
+    def ask_gemini(
+        self, history: list[dict[str, Any]], *, departure: str | None, nonstop_only: bool,
+    ) -> str:
         gemini = GeminiService()
+        date_instruction = (
+            f"The traveler supplied the departure date {departure}. Use that exact date."
+            if departure else "There is no confirmed departure date. Ask for it before calling the tool."
+        )
         generation_config: dict[str, Any] = {"max_output_tokens": 512}
         if gemini.model in THINKING_LEVELS:
             generation_config["thinking_level"] = THINKING_LEVELS[gemini.model]
@@ -341,7 +399,7 @@ class AirlineAgent:
                 model=gemini.model,
                 input=history,
                 tools=AVAILABLE_TOOLS,
-                system_instruction=SYSTEM_INSTRUCTION,
+                system_instruction=f"{SYSTEM_INSTRUCTION}\n{date_instruction}",
                 store=False,
                 automatic_continuation=False,
                 generation_config=generation_config,
@@ -363,9 +421,14 @@ class AirlineAgent:
             call = calls[0]
             if call.name != "search_flights":
                 return "The assistant can search for flights. That action is not available here."
+            if departure is None:
+                return ASK_DEPARTURE_DATE
             if not isinstance(call.arguments, dict):
                 return "Please provide the departure airport, arrival airport and date."
-            return self.search(call.arguments)
+            arguments = {**call.arguments, "departure_date": departure}
+            if nonstop_only:
+                arguments["nonstop_only"] = True
+            return self.search(arguments)
 
         answer = interaction.output_text
         if not answer:

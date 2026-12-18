@@ -199,6 +199,7 @@ function AgentChat({ apiRequest }) {
   const [bookingConfirmed, setBookingConfirmed] = useState(false)
   const [approvingBooking, setApprovingBooking] = useState(false)
   const [bookingResult, setBookingResult] = useState(null)
+  const chatBusy = sending || resuming || Boolean(selectingOfferId) || savingPassengers || approvingBooking
 
   const selectedOffer = messages
     .flatMap(message => message.offers || [])
@@ -250,7 +251,7 @@ function AgentChat({ apiRequest }) {
 
     const message = input.trim()
 
-    if (!message || sending || resuming) return
+    if (!message || chatBusy) return
 
     setMessages(previous => [
       ...previous,
@@ -262,12 +263,6 @@ function AgentChat({ apiRequest }) {
     setSending(true)
 
     try {
-      const previousOfferIds = messages
-        .flatMap(item => item.offers || [])
-        .map(offer => offer.offer_id)
-        .sort()
-        .join('|')
-
       const result = await apiRequest('/agent/chat', {
         method: 'POST',
         body: JSON.stringify({
@@ -283,16 +278,7 @@ function AgentChat({ apiRequest }) {
         setConversationId(result.conversation_id)
       }
 
-      const nextOfferIds = (result.offers || [])
-        .map(offer => offer.offer_id)
-        .sort()
-        .join('|')
-
-      if (
-        previousOfferIds &&
-        nextOfferIds &&
-        previousOfferIds !== nextOfferIds
-      ) {
+      if (result.new_flight_search) {
         setSelectedOfferId(null)
         setPassengers([])
         setBookingSummary(null)
@@ -301,12 +287,14 @@ function AgentChat({ apiRequest }) {
       }
 
       setMessages(previous => [
-        ...previous,
+        ...(result.new_flight_search
+          ? previous.map(item => ({ ...item, offers: [] }))
+          : previous),
         {
           role: 'assistant',
           content:
             result.response || 'The assistant returned an empty response.',
-          offers: result.offers || [],
+          offers: result.new_flight_search ? result.offers || [] : [],
         },
       ])
     } catch (err) {
@@ -317,7 +305,7 @@ function AgentChat({ apiRequest }) {
   }
 
   async function selectOffer(offer) {
-    if (!conversationId || selectingOfferId || savingPassengers || resuming) return
+    if (!conversationId || selectingOfferId || savingPassengers || resuming || sending) return
 
     setError('')
     setSelectingOfferId(offer.offer_id)
@@ -790,7 +778,7 @@ function AgentChat({ apiRequest }) {
                 type="button"
                 key={suggestion}
                 onClick={() => setInput(suggestion)}
-                disabled={sending}
+                disabled={chatBusy}
               >
                 {suggestion}
               </button>
@@ -805,7 +793,7 @@ function AgentChat({ apiRequest }) {
             placeholder="Ask me to search flights or compare offers..."
             rows={2}
             maxLength={4000}
-            disabled={sending}
+            disabled={chatBusy}
             onKeyDown={event => {
               if (event.key === 'Enter' && !event.shiftKey) {
                 event.preventDefault()
@@ -817,7 +805,7 @@ function AgentChat({ apiRequest }) {
           <button
             type="submit"
             className="primary-button agent-send-button"
-            disabled={sending || !input.trim()}
+            disabled={chatBusy || !input.trim()}
             aria-label="Send message"
           >
             <Send size={17} />

@@ -233,3 +233,20 @@ def test_search_flights_tool_rejects_limit_above_ten():
         tools.search_flights_tool(arguments)
 
     assert exc_info.value.status_code == 422
+
+
+def test_search_discards_other_departure_dates_and_filters_nonstop_before_limiting(monkeypatch):
+    wrong_date = make_offer("wrong_date", "20")
+    wrong_date["slices"][0]["segments"][0]["departing_at"] = "2027-01-27T10:00:00"
+    connection = make_offer("connection", "30")
+    connection["slices"][0]["segments"].append(make_offer("next_segment", "30")["slices"][0]["segments"][0])
+    nonstop = make_offer("nonstop", "40")
+
+    class FakeDuffelClient:
+        def search(self, **kwargs):
+            return {"offers": [wrong_date, connection, nonstop]}
+
+    monkeypatch.setattr(tools, "DuffelClient", FakeDuffelClient)
+    result = tools.search_flights_tool({**valid_arguments(), "result_limit": 1, "nonstop_only": True})
+
+    assert [offer["offer_id"] for offer in result["offers"]] == ["nonstop"]

@@ -305,7 +305,7 @@ def test_agent_handles_interactions_sdk_errors(monkeypatch, error_type, expected
     monkeypatch.setattr(orchestrator, "GeminiService", lambda: service)
 
     with pytest.raises(HTTPException) as error:
-        orchestrator.AirlineAgent().chat("Find a flight from Karachi to Dubai.")
+        orchestrator.AirlineAgent().chat("Find a flight from Karachi to Dubai on 15 January 2027.")
 
     assert error.value.status_code == expected_status
     assert error.value.detail.startswith(expected_detail)
@@ -341,6 +341,47 @@ def test_agent_blocks_unavailable_tool(monkeypatch):
 
     assert "That action is not available" in result
     assert len(interactions.calls) == 1
+
+
+@pytest.mark.parametrize(("prompt", "reply"), [
+    ("Find economy flights from Lahore to Dubai.", "What departure date"),
+    ("Find round-trip flights from Lahore to Dubai, returning February 3, 2027.", "separately"),
+])
+def test_incomplete_or_round_trip_search_does_not_call_providers(monkeypatch, prompt, reply):
+    def unexpected_provider(*args):
+        pytest.fail("This request should be handled before calling a provider.")
+
+    monkeypatch.setattr(orchestrator, "GeminiService", unexpected_provider)
+    monkeypatch.setattr(orchestrator, "search_flights_tool", unexpected_provider)
+    agent = orchestrator.AirlineAgent()
+    assert reply in agent.chat(prompt)
+    assert not agent.new_flight_search_performed
+
+
+def test_natural_language_uses_travelers_date_and_nonstop_choice(monkeypatch):
+    calls = []
+    interactions = FakeInteractions([
+        SimpleNamespace(steps=[FakeStep("search_flights", {
+            "origin": "LHE", "destination": "DXB", "departure_date": "2027-01-27",
+            "nonstop_only": False,
+        }, "call_123")], output_text=None),
+    ])
+    monkeypatch.setattr(orchestrator, "GeminiService", lambda: FakeGeminiService(interactions))
+
+    def search(arguments):
+        calls.append(arguments)
+        return {"provider": "duffel_test", "nonstop_only": True, "offers": []}
+
+    monkeypatch.setattr(orchestrator, "search_flights_tool", search)
+    agent = orchestrator.AirlineAgent()
+    answer = agent.chat("Find nonstop-only flights from Lahore to Dubai on January 20, 2027.")
+
+    assert calls == [{
+        "origin": "LHE", "destination": "DXB", "departure_date": "2027-01-20",
+        "nonstop_only": True,
+    }]
+    assert "No nonstop" in answer
+    assert agent.new_flight_search_performed
 
 
 def test_agent_declines_multiple_searches_in_one_message(monkeypatch):

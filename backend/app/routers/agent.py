@@ -121,6 +121,7 @@ def agent_chat(
             conversation_id=conversation.id,
             provider=search_results.get("provider"),
             offers=public_offers(search_results),
+            new_flight_search=agent.new_flight_search_performed,
         )
 
     except Exception:
