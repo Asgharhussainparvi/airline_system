@@ -2,12 +2,10 @@
 import json
 from typing import Any
 
-import httpx
 from fastapi import HTTPException
-from google.genai import errors
 
 from app.agent.tools import search_flights_tool
-from app.services.gemini import GeminiService
+from app.services.gemini import GEMINI_REQUEST_ERRORS, GEMINI_TIMEOUT_ERRORS, GeminiService
 
 
 MAX_TOOL_ROUNDS = 4
@@ -299,6 +297,10 @@ class AirlineAgent:
 
         tool_rounds = 0
         last_flight_search_result = previous_flight_search_results
+        generation_options = (
+            {"generation_config": {"thinking_level": "low"}}
+            if self.gemini.model == "gemini-3.8-flash" else {}
+        )
         try:
             while True:
                 interaction = self.gemini.client.interactions.create(
@@ -307,6 +309,7 @@ class AirlineAgent:
                     tools=AVAILABLE_TOOLS,
                     system_instruction=SYSTEM_INSTRUCTION,
                     store=False,
+                    **generation_options,
                 )
 
                 function_calls = []
@@ -402,7 +405,9 @@ class AirlineAgent:
 
                 tool_rounds += 1
 
-        except (errors.APIError, httpx.HTTPError) as exc:
+        except GEMINI_TIMEOUT_ERRORS as exc:
+            raise HTTPException(504, "The travel assistant took too long to respond. Please try again.") from exc
+        except GEMINI_REQUEST_ERRORS as exc:
             raise HTTPException(502, "The travel assistant is temporarily unavailable.") from exc
         finally:
             self.gemini.close()

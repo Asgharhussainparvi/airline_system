@@ -1,8 +1,10 @@
 
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi import HTTPException
+from google.genai._interactions_errors import APIError, APITimeoutError
 
 from app.agent import orchestrator
 
@@ -241,6 +243,31 @@ def test_agent_rejects_empty_message(monkeypatch):
         agent.chat("   ")
 
     assert exc_info.value.status_code == 422
+
+
+@pytest.mark.parametrize("error_type, expected_status, expected_detail", [
+    (APITimeoutError, 504, "The travel assistant took too long to respond. Please try again."),
+    (APIError, 502, "The travel assistant is temporarily unavailable."),
+])
+def test_agent_handles_interactions_sdk_errors(monkeypatch, error_type, expected_status, expected_detail):
+    request = httpx.Request("POST", "https://example.com/interactions")
+
+    def fail(**kwargs):
+        assert kwargs["generation_config"] == {"thinking_level": "low"}
+        if error_type is APITimeoutError:
+            raise APITimeoutError(request)
+        raise APIError("Private provider detail", request, body=None)
+
+    service = FakeGeminiService(SimpleNamespace(create=fail))
+    service.model = "gemini-3.8-flash"
+    monkeypatch.setattr(orchestrator, "GeminiService", lambda: service)
+
+    with pytest.raises(HTTPException) as error:
+        orchestrator.AirlineAgent().chat("Find a flight from Karachi to Dubai.")
+
+    assert error.value.status_code == expected_status
+    assert error.value.detail == expected_detail
+    assert service.closed is True
 
 
 def test_agent_blocks_unavailable_tool(monkeypatch):

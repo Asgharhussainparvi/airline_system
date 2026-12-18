@@ -1,10 +1,17 @@
 
 import os
-import httpx
 
+import httpx
 from fastapi import HTTPException
 from google import genai
 from google.genai import errors
+from google.genai._interactions_errors import APIError as InteractionsAPIError
+from google.genai._interactions_errors import APITimeoutError
+
+
+# The pinned Interactions SDK uses a separate hierarchy from genai.errors.
+GEMINI_TIMEOUT_ERRORS = (APITimeoutError, httpx.TimeoutException)
+GEMINI_REQUEST_ERRORS = (InteractionsAPIError, errors.APIError, httpx.HTTPError)
 
 
 class GeminiService:
@@ -20,7 +27,7 @@ class GeminiService:
                 detail="Gemini is not configured. Set GEMINI_API_KEY.",
             )
 
-        self.client = genai.Client(api_key=api_key, http_options={"timeout": 20_000})
+        self.client = genai.Client(api_key=api_key, http_options={"timeout": 30_000})
 
     def generate_response(self, prompt: str) -> str:
         if not prompt or not prompt.strip():
@@ -46,7 +53,9 @@ class GeminiService:
 
             return output
 
-        except (errors.APIError, httpx.HTTPError) as exc:
+        except GEMINI_TIMEOUT_ERRORS as exc:
+            raise HTTPException(504, "Gemini took too long to respond. Please try again.") from exc
+        except GEMINI_REQUEST_ERRORS as exc:
             raise HTTPException(
                 status_code=502,
                 detail="Gemini service request failed. Please try again.",
