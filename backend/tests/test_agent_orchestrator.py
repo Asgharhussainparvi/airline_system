@@ -212,6 +212,7 @@ def test_agent_executes_search_tool_and_returns_response(monkeypatch):
     assert search_calls[0]["origin"] == "KHI"
     assert len(interactions.calls) == 1
     assert interactions.calls[0]["store"] is False
+    assert interactions.calls[0]["automatic_continuation"] is False
     assert agent.history[-1] == orchestrator.text_step("model_output", result)
     assert service.closed is True
 
@@ -286,27 +287,29 @@ def test_agent_rejects_empty_message(monkeypatch):
 
 
 @pytest.mark.parametrize("error_type, expected_status, expected_detail", [
-    (APITimeoutError, 504, "The travel assistant took too long to respond. Please try again."),
+    (APITimeoutError, 504, "The travel assistant took too long to respond."),
     (APIError, 502, "The travel assistant is temporarily unavailable."),
 ])
 def test_agent_handles_interactions_sdk_errors(monkeypatch, error_type, expected_status, expected_detail):
     request = httpx.Request("POST", "https://example.com/interactions")
 
     def fail(**kwargs):
-        assert kwargs["generation_config"] == {"thinking_level": "low"}
+        assert kwargs["generation_config"] == {"thinking_level": "minimal", "max_output_tokens": 512}
+        assert kwargs["automatic_continuation"] is False
         if error_type is APITimeoutError:
             raise APITimeoutError(request)
         raise APIError("Private provider detail", request, body=None)
 
     service = FakeGeminiService(SimpleNamespace(create=fail))
-    service.model = "gemini-3.8-flash"
+    service.model = "gemini-3.5-flash-lite"
     monkeypatch.setattr(orchestrator, "GeminiService", lambda: service)
 
     with pytest.raises(HTTPException) as error:
         orchestrator.AirlineAgent().chat("Find a flight from Karachi to Dubai.")
 
     assert error.value.status_code == expected_status
-    assert error.value.detail == expected_detail
+    assert error.value.detail.startswith(expected_detail)
+    assert "airport codes and a date" in error.value.detail
     assert service.closed is True
 
 

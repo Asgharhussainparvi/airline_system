@@ -10,6 +10,7 @@ class FakeInteractions:
         assert kwargs["model"] == "gemini-test-model"
         assert kwargs["input"] == "Test prompt"
         assert kwargs["store"] is False
+        assert kwargs["automatic_continuation"] is False
 
         class Response:
             output_text = "Gemini test successful."
@@ -19,7 +20,9 @@ class FakeInteractions:
 
 class FakeClient:
     def __init__(self, api_key, http_options):
-        assert http_options["timeout"] == 30_000
+        assert http_options == {
+            "api_version": "v1", "timeout": 10_000, "retry_options": {"attempts": 1},
+        }
         assert api_key == "test-api-key"
         self.interactions = FakeInteractions()
 
@@ -43,9 +46,11 @@ def test_gemini_service_success(monkeypatch):
 
 def test_gemini_service_rejects_empty_prompt(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-api-key")
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
     monkeypatch.setattr(gemini.genai, "Client", FakeClient)
 
     service = gemini.GeminiService()
+    assert service.model == "gemini-3.5-flash-lite"
 
     with pytest.raises(HTTPException) as exc_info:
         service.generate_response("   ")

@@ -1,5 +1,7 @@
 
+import logging
 import re
+from time import perf_counter
 from typing import Any
 
 from fastapi import HTTPException
@@ -11,6 +13,14 @@ from app.services.gemini import GEMINI_REQUEST_ERRORS, GEMINI_TIMEOUT_ERRORS, Ge
 SAVED_TURNS = 6
 CONTEXT_TURNS = 3
 MAX_CONTEXT_REPLY_CHARS = 5_000
+logger = logging.getLogger("uvicorn.error").getChild("assistant")
+
+THINKING_LEVELS = {
+    "gemini-3.5-flash-lite": "minimal",
+    "gemini-3.1-flash-lite": "minimal",
+    "gemini-3.8-flash": "low",
+}
+SEARCH_FORMAT = "You can search directly using airport codes and a date, for example LHE to DXB on YYYY-MM-DD."
 
 ROUTE_SEARCH = re.compile(
     r"(?:(?:find|search(?: for)?) (?:(?P<result_limit>[1-9]|10) (?:cheapest )?)?"
@@ -322,10 +332,10 @@ class AirlineAgent:
 
     def ask_gemini(self, history: list[dict[str, Any]]) -> str:
         gemini = GeminiService()
-        generation_options = (
-            {"generation_config": {"thinking_level": "low"}}
-            if gemini.model == "gemini-3.8-flash" else {}
-        )
+        generation_config: dict[str, Any] = {"max_output_tokens": 512}
+        if gemini.model in THINKING_LEVELS:
+            generation_config["thinking_level"] = THINKING_LEVELS[gemini.model]
+        started = perf_counter()
         try:
             interaction = gemini.client.interactions.create(
                 model=gemini.model,
@@ -333,15 +343,19 @@ class AirlineAgent:
                 tools=AVAILABLE_TOOLS,
                 system_instruction=SYSTEM_INSTRUCTION,
                 store=False,
-                **generation_options,
+                automatic_continuation=False,
+                generation_config=generation_config,
             )
         except GEMINI_TIMEOUT_ERRORS as exc:
-            raise HTTPException(504, "The travel assistant took too long to respond. Please try again.") from exc
+            logger.warning("Gemini %s timed out in %.2fs", gemini.model, perf_counter() - started)
+            raise HTTPException(504, f"The travel assistant took too long to respond. {SEARCH_FORMAT}") from exc
         except GEMINI_REQUEST_ERRORS as exc:
-            raise HTTPException(502, "The travel assistant is temporarily unavailable.") from exc
+            logger.warning("Gemini %s failed in %.2fs (%s)", gemini.model, perf_counter() - started, type(exc).__name__)
+            raise HTTPException(502, f"The travel assistant is temporarily unavailable. {SEARCH_FORMAT}") from exc
         finally:
             gemini.close()
 
+        logger.info("Gemini %s responded in %.2fs", gemini.model, perf_counter() - started)
         calls = [step for step in interaction.steps or [] if step.type == "function_call"]
         if len(calls) > 1:
             return "Please choose one route and departure date to search first."

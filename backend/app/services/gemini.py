@@ -12,6 +12,8 @@ from google.genai._interactions_errors import APITimeoutError
 # The pinned Interactions SDK uses a separate hierarchy from genai.errors.
 GEMINI_TIMEOUT_ERRORS = (APITimeoutError, httpx.TimeoutException)
 GEMINI_REQUEST_ERRORS = (InteractionsAPIError, errors.APIError, httpx.HTTPError)
+GEMINI_DEFAULT_MODEL = "gemini-3.5-flash-lite"
+GEMINI_TIMEOUT_SECONDS = 10
 
 
 class GeminiService:
@@ -19,7 +21,7 @@ class GeminiService:
 
     def __init__(self) -> None:
         api_key = os.getenv("GEMINI_API_KEY")
-        self.model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+        self.model = os.getenv("GEMINI_MODEL") or GEMINI_DEFAULT_MODEL
 
         if not api_key:
             raise HTTPException(
@@ -27,7 +29,14 @@ class GeminiService:
                 detail="Gemini is not configured. Set GEMINI_API_KEY.",
             )
 
-        self.client = genai.Client(api_key=api_key, http_options={"timeout": 30_000})
+        self.client = genai.Client(
+            api_key=api_key,
+            http_options={
+                "api_version": "v1",
+                "timeout": GEMINI_TIMEOUT_SECONDS * 1000,
+                "retry_options": {"attempts": 1},
+            },
+        )
 
     def generate_response(self, prompt: str) -> str:
         if not prompt or not prompt.strip():
@@ -41,6 +50,7 @@ class GeminiService:
                 model=self.model,
                 input=prompt,
                 store=False,
+                automatic_continuation=False,
             )
 
             output = response.output_text
