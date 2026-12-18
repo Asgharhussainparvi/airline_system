@@ -1,7 +1,7 @@
 import logging
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -13,28 +13,91 @@ from app.schemas import (
     AgentBookingApprovalRequest,
     AgentChatRequest,
     AgentChatResponse,
+    AgentFlightOfferRead,
     AgentOfferSelectionRequest,
     AgentOfferSelectionResponse,
     AgentPassengerDetailsRequest,
 )
+from app.routers.auth import limit
+from app.security import Principal, require
+from app.services.booking_events import record_hold
 from app.services.duffel import DuffelClient
+
+def conversation_query(conversation_id: UUID, principal: Principal):
+    return select(AgentConversation).where(
+        AgentConversation.id == conversation_id, AgentConversation.owner_id == principal.id,
+    )
+
 
 router = APIRouter(prefix="/agent", tags=["AI Agent"])
 logger = logging.getLogger(__name__)
 
-@router.post("/chat", response_model=AgentChatResponse)
+def public_offers(results: dict) -> list[AgentFlightOfferRead]:
+    return [
+        AgentFlightOfferRead.model_validate({
+            **offer, "passenger_count": len(offer.get("passenger_ids") or []),
+        })
+        for offer in results.get("offers", [])
+        if isinstance(offer, dict) and offer.get("offer_id")
+    ]
+
+
+@router.get("/conversations")
+def conversations(
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(require("assistant.use")),
+    offset: int = Query(0, ge=0),
+):
+    rows = db.execute(select(AgentConversation.id, AgentConversation.updated_at)
+        .where(AgentConversation.owner_id == principal.id)
+        .order_by(AgentConversation.updated_at.desc(), AgentConversation.id).offset(offset).limit(30))
+    return [{"id": conversation_id, "updated_at": updated_at} for conversation_id, updated_at in rows]
+
+
+@router.get("/conversations/{conversation_id}")
+def read_conversation(
+    conversation_id: UUID,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(require("assistant.use")),
+):
+    conversation = db.scalar(conversation_query(conversation_id, principal))
+    if conversation is None:
+        raise HTTPException(404, "Conversation not found.")
+    messages = []
+    roles = {"user_input": "user", "model_output": "assistant"}
+    for step in conversation.messages:
+        role = roles.get(step.get("type"))
+        if role is None:
+            continue
+        content = " ".join(
+            part["text"] for part in step.get("content") or []
+            if part.get("type") == "text" and isinstance(part.get("text"), str)
+        )
+        if content:
+            messages.append({"role": role, "content": content})
+    return {
+        "messages": messages,
+        "offers": public_offers(conversation.flight_search_results or {}),
+        "selected_offer_id": conversation.selected_offer_id,
+    }
+
+
+@router.post("/chat", response_model=AgentChatResponse, dependencies=[Depends(require("flight.search"))])
 def agent_chat(
     payload: AgentChatRequest,
+    request: Request,
     db: Session = Depends(get_db),
+    principal: Principal = Depends(require("assistant.use")),
 ) -> AgentChatResponse:
     """Process a message and persist its conversation state."""
+    limit(request, db, "assistant", str(principal.id), maximum=30)
 
     if payload.conversation_id is None:
-        conversation = AgentConversation(messages=[])
+        conversation = AgentConversation(messages=[], owner_id=principal.id)
         db.add(conversation)
         db.flush()
     else:
-        conversation = db.get(AgentConversation, payload.conversation_id)
+        conversation = db.scalar(conversation_query(payload.conversation_id, principal))
 
         if conversation is None:
             raise HTTPException(
@@ -60,24 +123,11 @@ def agent_chat(
 
         search_results = conversation.flight_search_results or {}
 
-        safe_offers = [
-                {
-                    key: value
-                    for key, value in offer.items()
-                    if key != "passenger_ids"
-                }
-                | {
-                    "passenger_count": len(offer.get("passenger_ids", []))
-                }
-                for offer in search_results.get("offers", [])
-                if isinstance(offer, dict)
-            ]
-
         return AgentChatResponse(
             response=response,
             conversation_id=conversation.id,
             provider=search_results.get("provider"),
-            offers=safe_offers,
+            offers=public_offers(search_results),
         )
 
     except Exception:
@@ -88,13 +138,15 @@ def agent_chat(
 @router.post(
     "/conversations/{conversation_id}/select-offer",
     response_model=AgentOfferSelectionResponse,
+    dependencies=[Depends(require("booking.create"))],
 )
 def select_flight_offer(
     conversation_id: UUID,
     payload: AgentOfferSelectionRequest,
     db: Session = Depends(get_db),
+    principal: Principal = Depends(require("assistant.use")),
 ) -> AgentOfferSelectionResponse:
-    conversation = db.get(AgentConversation, conversation_id)
+    conversation = db.scalar(conversation_query(conversation_id, principal).with_for_update())
 
     if conversation is None:
         raise HTTPException(
@@ -152,13 +204,14 @@ def select_flight_offer(
 
 
 
-@router.post("/conversations/{conversation_id}/passengers")
+@router.post("/conversations/{conversation_id}/passengers", dependencies=[Depends(require("booking.create"))])
 def save_agent_passengers(
     conversation_id: UUID,
     payload: AgentPassengerDetailsRequest,
     db: Session = Depends(get_db),
+    principal: Principal = Depends(require("assistant.use")),
 ):
-    conversation = db.get(AgentConversation, conversation_id)
+    conversation = db.scalar(conversation_query(conversation_id, principal).with_for_update())
 
     if conversation is None:
         raise HTTPException(
@@ -249,8 +302,9 @@ def save_agent_passengers(
 def get_agent_booking_summary(
     conversation_id: UUID,
     db: Session = Depends(get_db),
+    principal: Principal = Depends(require("assistant.use")),
 ):
-    conversation = db.get(AgentConversation, conversation_id)
+    conversation = db.scalar(conversation_query(conversation_id, principal).with_for_update())
 
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found.")
@@ -314,16 +368,16 @@ def get_agent_booking_summary(
 
 
 
-@router.post("/conversations/{conversation_id}/approve-booking")
+@router.post("/conversations/{conversation_id}/approve-booking", dependencies=[Depends(require("booking.create"))])
 def approve_agent_booking(
     conversation_id: UUID,
     payload: AgentBookingApprovalRequest,
     db: Session = Depends(get_db),
+    principal: Principal = Depends(require("assistant.use")),
 ):
     # Lock conversation to prevent concurrent duplicate orders.
     conversation = db.scalar(
-        select(AgentConversation)
-        .where(AgentConversation.id == conversation_id)
+        conversation_query(conversation_id, principal)
         .with_for_update()
     )
 
@@ -501,7 +555,7 @@ def approve_agent_booking(
 
     if booking is None:
         booking = Booking(
-            customer_id=None,
+            customer_id=principal.customer_id,
             provider="duffel_test",
             provider_reference=None,
             offer_id=conversation.selected_offer_id,
@@ -629,6 +683,7 @@ def approve_agent_booking(
     }
 
     # If this commit fails, the previously committed intent remains.
+    record_hold(db, principal, booking)
     db.commit()
     db.refresh(booking)
 

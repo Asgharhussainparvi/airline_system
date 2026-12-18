@@ -5,7 +5,7 @@ from alembic import context
 from sqlalchemy import create_engine, pool
 
 from app.db import Base, get_database_url
-from app import models  # noqa: F401
+from app import accounts, models, operations  # noqa: F401
 
 # Alembic configuration.
 config = context.config
@@ -20,7 +20,7 @@ target_metadata = Base.metadata
 def run_migrations_offline() -> None:
     """Configure migrations without opening a database connection."""
     context.configure(
-        url=get_database_url(),
+        url=get_database_url(migration=True),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -34,7 +34,7 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     """Run migrations using the configured database connection."""
     connectable = create_engine(
-        get_database_url(),
+        get_database_url(migration=True),
         poolclass=pool.NullPool,
         pool_pre_ping=True,
         connect_args={"connect_timeout": 5},

@@ -1,27 +1,39 @@
 import hashlib
 import json
+from datetime import UTC, date, datetime, time
+from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
+from sqlalchemy import false, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.db import get_db
 from app.models import Booking, Customer, Passenger
 from app.schemas import BookingCreate, BookingRead
+from app.security import Principal, audit, require
+from app.services.booking_events import record_hold
 from app.services.duffel import DuffelClient
 from decimal import Decimal, InvalidOperation
 
 router = APIRouter(prefix="/bookings", tags=["Bookings"])
 
+def booking_scope(principal: Principal):
+    query = select(Booking)
+    if principal.role == "customer":
+        query = query.where(Booking.customer_id == principal.customer_id if principal.customer_id else false())
+    return query
+
+
 def get_idempotent_replay(
     db: Session,
     idempotency_key: str,
     request_fingerprint: str,
+    principal: Principal,
 ) -> Booking | None:
     existing = db.scalar(
-        select(Booking)
+        booking_scope(principal)
         .where(Booking.idempotency_key == idempotency_key)
         .options(selectinload(Booking.passengers))
     )
@@ -43,6 +55,8 @@ def get_idempotent_replay(
 
     if recovery_state == "completed":
         return existing
+    if recovery_state == "creation_rejected":
+        raise HTTPException(422, existing.provider_payload["rejection_detail"])
 
     raise HTTPException(
         status_code=409,
@@ -59,6 +73,7 @@ def create_booking(
     payload: BookingCreate,
     response: Response,
     db: Session = Depends(get_db),
+    principal: Principal = Depends(require("booking.create")),
     idempotency_key: str | None = Header(
         default=None,
         alias="Idempotency-Key",
@@ -66,6 +81,16 @@ def create_booking(
         max_length=255,
     ),
 ) -> Booking:
+
+    if principal.role == "customer":
+        if principal.customer_id is None or payload.customer_id not in (None, principal.customer_id):
+            raise HTTPException(404, "Customer not found.")
+        if not idempotency_key or not idempotency_key.strip():
+            raise HTTPException(422, "Idempotency-Key is required.")
+        payload = payload.model_copy(update={"customer_id": principal.customer_id})
+        idempotency_key = "customer:" + hashlib.sha256(
+            f"{principal.customer_id}:{idempotency_key.strip()}".encode()
+        ).hexdigest()
 
     if idempotency_key is not None:
         idempotency_key = idempotency_key.strip()
@@ -90,6 +115,7 @@ def create_booking(
             db,
             idempotency_key,
             request_fingerprint,
+            principal,
         )
 
         if existing is not None:
@@ -145,8 +171,9 @@ def create_booking(
     db.add(booking)
 
     try:
+        db.flush()
+        audit(db, principal.id, "booking.intent_created", booking.id)
         db.commit()
-        db.refresh(booking)
 
     except IntegrityError:
         db.rollback()
@@ -156,6 +183,7 @@ def create_booking(
                 db,
                 idempotency_key,
                 request_fingerprint,
+                principal,
             )
 
             if existing is not None:
@@ -175,6 +203,16 @@ def create_booking(
         db.rollback()
 
         saved_booking = db.get(Booking, booking.id)
+
+        if isinstance(exc, HTTPException) and exc.status_code == 422:
+            if saved_booking is not None:
+                saved_booking.status = "failed"
+                saved_booking.provider_payload = {
+                    "recovery_state": "creation_rejected",
+                    "rejection_detail": exc.detail,
+                }
+                db.commit()
+            raise
 
         if saved_booking is not None:
             saved_booking.provider_payload = {
@@ -218,6 +256,7 @@ def create_booking(
     }
 
     try:
+        record_hold(db, principal, booking)
         db.commit()
         db.refresh(booking)
 
@@ -237,14 +276,48 @@ def create_booking(
 
 
 @router.get("", response_model=list[BookingRead])
-def list_bookings(db: Session = Depends(get_db)) -> list[Booking]:
-    statement = select(Booking).options(selectinload(Booking.passengers)).order_by(Booking.created_at.desc())
-    return list(db.scalars(statement).all())
+def list_bookings(
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(require("booking.read")),
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    q: str = Query("", max_length=100),
+    booking_status: str | None = Query(None, alias="status", pattern="^(created|confirmed|failed|cancelled)$"),
+    date_from: date | None = None,
+    date_to: date | None = None,
+    trip: Literal['upcoming', 'past'] | None = None,
+) -> list[Booking]:
+    statement = booking_scope(principal)
+    if q:
+        condition = Booking.provider_reference.icontains(q, autoescape=True)
+        if principal.role != "customer":
+            statement = statement.outerjoin(Customer, Booking.customer_id == Customer.id)
+            condition = or_(condition, Customer.display_name.icontains(q, autoescape=True))
+        statement = statement.where(condition)
+    if booking_status:
+        statement = statement.where(Booking.status == booking_status)
+    if date_from:
+        statement = statement.where(Booking.created_at >= datetime.combine(date_from, time.min, UTC))
+    if date_to:
+        statement = statement.where(Booking.created_at <= datetime.combine(date_to, time.max, UTC))
+    ordering = Booking.created_at.desc()
+    if trip == "upcoming":
+        statement = statement.where(Booking.departing_at >= datetime.now(UTC), Booking.status.in_(("created", "confirmed")))
+        ordering = Booking.departing_at.asc()
+    elif trip == "past":
+        statement = statement.where(Booking.departing_at < datetime.now(UTC), Booking.status.in_(("created", "confirmed")))
+        ordering = Booking.departing_at.desc()
+    statement = statement.options(selectinload(Booking.passengers))
+    return list(db.scalars(statement.order_by(ordering, Booking.id).offset(offset).limit(limit)))
 
 
 @router.get("/{booking_id}", response_model=BookingRead)
-def get_booking(booking_id: UUID, db: Session = Depends(get_db)) -> Booking:
-    statement = select(Booking).where(Booking.id == booking_id).options(selectinload(Booking.passengers))
+def get_booking(
+    booking_id: UUID,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(require("booking.read")),
+) -> Booking:
+    statement = booking_scope(principal).where(Booking.id == booking_id).options(selectinload(Booking.passengers))
     booking = db.scalars(statement).first()
     if booking is None:
         raise HTTPException(status_code=404, detail="Booking not found.")
@@ -256,6 +329,7 @@ def get_booking(booking_id: UUID, db: Session = Depends(get_db)) -> Booking:
 def recover_booking(
     booking_id: UUID,
     db: Session = Depends(get_db),
+    principal: Principal = Depends(require("booking.recover")),
 ) -> dict:
     booking = db.get(Booking, booking_id)
 
@@ -391,6 +465,7 @@ def recover_booking(
     }
 
     try:
+        record_hold(db, principal, booking, recovered=True)
         db.commit()
         db.refresh(booking)
     except Exception as exc:
@@ -413,7 +488,7 @@ def recover_booking(
     }
 
 
-@router.get("/{booking_id}/reconcile")
+@router.get("/{booking_id}/reconcile", dependencies=[Depends(require("booking.reconcile"))])
 def reconcile_booking(
     booking_id: UUID,
     db: Session = Depends(get_db),

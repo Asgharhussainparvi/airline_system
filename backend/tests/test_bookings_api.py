@@ -209,6 +209,28 @@ def test_create_booking_does_not_retry_unknown_idempotent_request(
     assert len(calls) == 1
 
 
+def test_create_booking_persists_and_replays_definite_duffel_rejection(client, db_session, monkeypatch):
+    calls = []
+
+    class FakeDuffelClient:
+        def create_order(self, offer_id, passengers, metadata=None):
+            calls.append(offer_id)
+            raise HTTPException(422, "Duffel rejected the passenger details.")
+
+    monkeypatch.setattr(bookings_router, "DuffelClient", FakeDuffelClient)
+    headers = {"Idempotency-Key": "booking-request-rejected"}
+    payload = valid_booking_payload()
+    first = client.post("/bookings", json=payload, headers=headers)
+    replay = client.post("/bookings", json=payload, headers=headers)
+
+    assert first.status_code == replay.status_code == 422
+    assert first.json() == replay.json() == {"detail": "Duffel rejected the passenger details."}
+    assert calls == [payload["offer_id"]]
+    booking = db_session.scalar(select(Booking).where(Booking.idempotency_key == headers["Idempotency-Key"]))
+    assert booking.status == "failed"
+    assert booking.provider_payload["recovery_state"] == "creation_rejected"
+
+
 def test_create_booking_handles_duffel_failure(
     client, db_session, monkeypatch
 ):

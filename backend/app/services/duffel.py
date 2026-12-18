@@ -1,4 +1,6 @@
+import atexit
 import os
+from threading import Lock
 from datetime import date
 from typing import Any
 
@@ -9,6 +11,38 @@ import logging
 DUFFEL_BASE_URL = "https://api.duffel.com"
 logger = logging.getLogger(__name__)
 
+_client_lock = Lock()
+_shared_client: httpx.Client | None = None
+_shared_token: str | None = None
+
+
+def close_shared_client() -> None:
+    with _client_lock:
+        if _shared_client is not None:
+            _shared_client.close()
+
+
+atexit.register(close_shared_client)
+
+
+def shared_client(token: str) -> httpx.Client:
+    global _shared_client, _shared_token
+    with _client_lock:
+        if _shared_client is None or _shared_client.is_closed or _shared_token != token:
+            if _shared_client is not None and not _shared_client.is_closed:
+                _shared_client.close()
+            limits = httpx.Limits(max_connections=12, max_keepalive_connections=6, keepalive_expiry=30)
+            _shared_client = httpx.Client(
+                base_url=DUFFEL_BASE_URL,
+                headers={"Authorization": f"Bearer {token}", "Duffel-Version": "v2",
+                         "Accept": "application/json", "Content-Type": "application/json"},
+                timeout=httpx.Timeout(25, connect=5, pool=5),
+                transport=httpx.HTTPTransport(retries=1, limits=limits),
+            )
+            _shared_token = token
+        return _shared_client
+
+
 class DuffelClient:
     """Small Duffel Test Mode client. Never logs or returns the access token."""
 
@@ -18,11 +52,7 @@ class DuffelClient:
             raise HTTPException(status_code=503, detail="Duffel is not configured. Set DUFFEL_ACCESS_TOKEN in the server environment.")
         if not self.token.startswith("duffel_test_"):
             raise HTTPException(status_code=503, detail="Only a Duffel Test Mode token is accepted by this demo.")
-        self.client = httpx.Client(
-            base_url=DUFFEL_BASE_URL,
-            headers={"Authorization": f"Bearer {self.token}", "Duffel-Version": "v2", "Accept": "application/json", "Content-Type": "application/json"},
-            timeout=30.0,
-        )
+        self.client = shared_client(self.token)
 
     def request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
         try:
@@ -113,8 +143,6 @@ class DuffelClient:
                 detail="Could not connect to Duffel. Please try again later.",
             ) from exc
 
-        finally:
-            self.client.close()
 
     def search(self, origin: str, destination: str, departure_date: str, adults: int, cabin_class: str) -> dict[str, Any]:
         try:
@@ -245,8 +273,6 @@ class DuffelClient:
                 detail="Could not connect to Duffel while listing orders.",
             ) from exc
 
-        finally:
-            self.client.close()
 
         return orders
 

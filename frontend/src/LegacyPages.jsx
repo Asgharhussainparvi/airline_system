@@ -1,0 +1,1315 @@
+import { useEffect, useRef, useState } from 'react'
+import { AlertCircle, ArrowLeftRight, Plane, Plus, RefreshCw, Search } from 'lucide-react'
+
+export function CustomersPage({ customers, onCreate }) {
+  const [form, setForm] = useState({ display_name: '', phone: '', email: '' })
+  const [showForm, setShowForm] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  async function submit(event) {
+    event.preventDefault()
+    setSaving(true)
+    const success = await onCreate(form)
+    setSaving(false)
+    if (success) {
+      setForm({ display_name: '', phone: '', email: '' })
+      setShowForm(false)
+    }
+  }
+
+  return (
+    <>
+      <div className="section-toolbar">
+        <div>
+          <h2>Customers</h2>
+          <p>Register and view customer profiles.</p>
+        </div>
+        {onCreate && <button className="primary-button" onClick={() => setShowForm(!showForm)}>
+          <Plus size={17} /> Add customer
+        </button>}
+      </div>
+
+      {onCreate && showForm && (
+        <form className="panel form-panel" onSubmit={submit}>
+          <h3>New customer</h3>
+          <div className="form-grid">
+            <label>Display name
+              <input required value={form.display_name} onChange={e => setForm({ ...form, display_name: e.target.value })} placeholder="Customer name" />
+            </label>
+            <label>Phone
+              <input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="+923001234567" />
+            </label>
+            <label>Email
+              <input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="customer@example.com" />
+            </label>
+          </div>
+          <div className="form-actions">
+            <button type="button" className="secondary-button" onClick={() => setShowForm(false)}>Cancel</button>
+            <button className="primary-button" disabled={saving}>{saving ? 'Saving...' : 'Save customer'}</button>
+          </div>
+        </form>
+      )}
+
+      <div className="panel">
+        <div className="panel-heading">
+          <div><h3>Customer directory</h3><p>{customers.length} registered customers</p></div>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Customer</th><th>Phone</th><th>Email</th><th>Status</th></tr></thead>
+            <tbody>
+              {customers.map(customer => (
+                <tr key={customer.id}>
+                  <td><strong>{customer.display_name}</strong><small className="sub-cell">{customer.id}</small></td>
+                  <td>{customer.phone || '—'}</td>
+                  <td>{customer.email || '—'}</td>
+                  <td><span className="status-pill">{customer.status || 'active'}</span></td>
+                </tr>
+              ))}
+              {customers.length === 0 && <EmptyRow columns={4} text="No customers found." />}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </>
+  )
+}
+
+export function AirlinesPage({ airlines, onCreate }) {
+  const [form, setForm] = useState({ code: '', name: '' })
+  const [showForm, setShowForm] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  async function submit(event) {
+    event.preventDefault()
+    setSaving(true)
+    const success = await onCreate({ code: form.code.toUpperCase(), name: form.name })
+    setSaving(false)
+    if (success) {
+      setForm({ code: '', name: '' })
+      setShowForm(false)
+    }
+  }
+
+  return (
+    <>
+      <div className="section-toolbar">
+        <div><h2>Airlines</h2><p>Manage airline and provider records.</p></div>
+        {onCreate && <button className="primary-button" onClick={() => setShowForm(!showForm)}>
+          <Plus size={17} /> Add airline
+        </button>}
+      </div>
+
+      {onCreate && showForm && (
+        <form className="panel form-panel" onSubmit={submit}>
+          <h3>New airline</h3>
+          <div className="form-grid">
+            <label>Airline code
+              <input required maxLength={3} value={form.code} onChange={e => setForm({ ...form, code: e.target.value })} placeholder="e.g. PK" />
+            </label>
+            <label>Airline name
+              <input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Airline name" />
+            </label>
+          </div>
+          <div className="form-actions">
+            <button type="button" className="secondary-button" onClick={() => setShowForm(false)}>Cancel</button>
+            <button className="primary-button" disabled={saving}>{saving ? 'Saving...' : 'Save airline'}</button>
+          </div>
+        </form>
+      )}
+
+      <div className="panel">
+        <div className="panel-heading">
+          <div><h3>Airline directory</h3><p>{airlines.length} registered airlines</p></div>
+        </div>
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Code</th><th>Airline name</th><th>Status</th></tr></thead>
+            <tbody>
+              {airlines.map(airline => (
+                <tr key={airline.id}>
+                  <td><strong className="airline-code">{airline.code}</strong></td>
+                  <td>{airline.name}</td>
+                  <td><span className="status-pill">{airline.status || 'active'}</span></td>
+                </tr>
+              ))}
+              {airlines.length === 0 && <EmptyRow columns={3} text="No airlines found." />}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </>
+  )
+}
+
+
+export function BookingsPage({ bookings, apiRequest, onRefresh, can, renderDetails }) {
+  const [selectedBooking, setSelectedBooking] = useState(null)
+  const [loadingDetails, setLoadingDetails] = useState(false)
+  const [detailsError, setDetailsError] = useState('')
+  const [actionLoading, setActionLoading] = useState('')
+  const [actionResult, setActionResult] = useState(null)
+  const [actionError, setActionError] = useState('')
+
+  async function openBooking(bookingId) {
+    setLoadingDetails(true)
+    setDetailsError('')
+    setSelectedBooking(null)
+    setActionResult(null)
+    setActionError('')
+
+    try {
+      const result = await apiRequest(`/bookings/${bookingId}`)
+      setSelectedBooking(result)
+    } catch (err) {
+      setDetailsError(err.message || 'Unable to load booking details.')
+    } finally {
+      setLoadingDetails(false)
+    }
+  }
+
+  function closeDetails() {
+    setSelectedBooking(null)
+    setDetailsError('')
+    setActionResult(null)
+    setActionError('')
+  }
+
+  async function reconcileBooking() {
+    if (!selectedBooking || actionLoading) return
+
+    setActionLoading('reconcile')
+    setActionResult(null)
+    setActionError('')
+
+    try {
+      const result = await apiRequest(
+        `/bookings/${selectedBooking.id}/reconcile`
+      )
+      setActionResult({
+        action: 'reconcile',
+        ...result,
+      })
+    } catch (err) {
+      setActionError(err.message || 'Unable to reconcile this booking.')
+    } finally {
+      setActionLoading('')
+    }
+  }
+
+  async function recoverBooking() {
+    if (!selectedBooking || actionLoading) return
+
+    setActionLoading('recover')
+    setActionResult(null)
+    setActionError('')
+
+    try {
+      const result = await apiRequest(
+        `/bookings/${selectedBooking.id}/recover`,
+        { method: 'POST' }
+      )
+
+      setActionResult({
+        action: 'recover',
+        ...result,
+      })
+
+      if (result.recovery_status === 'recovered') {
+        try {
+          const updatedBooking = await apiRequest(
+            `/bookings/${selectedBooking.id}`
+          )
+          setSelectedBooking(updatedBooking)
+        } catch {
+          // Recovery succeeded; retain the recovery result if detail refresh fails.
+        }
+
+        if (onRefresh) {
+          await onRefresh()
+        }
+      }
+    } catch (err) {
+      setActionError(err.message || 'Unable to recover this booking.')
+    } finally {
+      setActionLoading('')
+    }
+  }
+
+  if (selectedBooking) {
+    const booking = selectedBooking
+    const isTestBooking =
+      booking.provider === 'duffel_test' && booking.live_mode === false
+
+    const canRecover =
+      isTestBooking &&
+      ['creation_pending', 'creation_outcome_unknown'].includes(
+        booking.recovery_state
+      )
+
+    const canReconcile =
+      isTestBooking &&
+      typeof booking.provider_order_id === 'string' &&
+      booking.provider_order_id.trim().length > 0
+
+    const resultStatus =
+      actionResult?.reconciliation_status || actionResult?.recovery_status
+
+    const resultIsSuccess =
+      resultStatus === 'matched' || resultStatus === 'recovered'
+
+    return (
+      <div className="booking-details-page">
+        <div className="section-toolbar">
+          <div>
+            <h2>Booking Details</h2>
+            <p>Complete information for this recorded booking.</p>
+          </div>
+          <button className="secondary-button" onClick={closeDetails}>
+            Back to bookings
+          </button>
+        </div>
+
+        <div className="panel booking-detail-panel">
+          <div className="booking-detail-heading">
+            <div>
+              <span className="offer-number">BOOKING REFERENCE</span>
+              <h2>{booking.provider_reference || 'Pending'}</h2>
+            </div>
+            <span className="status-pill">{booking.status}</span>
+          </div>
+
+          <div className="booking-detail-grid">
+            <div>
+              <small>Booking ID</small>
+              <strong>{booking.id}</strong>
+            </div>
+            <div>
+              <small>Provider</small>
+              <strong>{booking.provider || '—'}</strong>
+            </div>
+            <div>
+              <small>Customer ID</small>
+              <strong>{booking.customer_id || 'Not linked'}</strong>
+            </div>
+            <div>
+              <small>Offer ID</small>
+              <strong>{booking.offer_id || '—'}</strong>
+            </div>
+            <div>
+              <small>Total amount</small>
+              <strong>
+                {booking.currency || ''} {booking.total_amount || '—'}
+              </strong>
+            </div>
+            <div>
+              <small>Environment</small>
+              <strong>
+                {booking.live_mode ? 'Live mode' : 'Test mode'}
+              </strong>
+            </div>
+            <div>
+              <small>Created</small>
+              <strong>
+                {booking.created_at
+                  ? new Date(booking.created_at).toLocaleString()
+                  : '—'}
+              </strong>
+            </div>
+          </div>
+        </div>
+
+        {renderDetails?.(booking)}
+        {isTestBooking && ((canRecover && can("booking.recover")) || (canReconcile && can("booking.reconcile"))) && (
+          <div className="panel booking-actions-panel">
+            <div className="panel-heading">
+              <div>
+                <h3>Provider verification and recovery</h3>
+                <p>
+                  These actions apply only to existing Duffel Test Mode
+                  booking records.
+                </p>
+              </div>
+            </div>
+
+            <div className="booking-action-buttons">
+              {canReconcile && can("booking.reconcile") && (
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={reconcileBooking}
+                  disabled={Boolean(actionLoading)}
+                >
+                  {actionLoading === 'reconcile'
+                    ? 'Reconciling...'
+                    : 'Reconcile with Duffel'}
+                </button>
+              )}
+
+              {canRecover && can("booking.recover") && (
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={recoverBooking}
+                  disabled={Boolean(actionLoading)}
+                >
+                  {actionLoading === 'recover'
+                    ? 'Searching for existing order...'
+                    : 'Recover existing order'}
+                </button>
+              )}
+            </div>
+
+            {actionError && (
+              <div className="booking-action-result is-error">
+                {actionError}
+              </div>
+            )}
+
+            {actionResult && (
+              <div
+                className={`booking-action-result ${
+                  resultIsSuccess ? 'is-success' : 'is-warning'
+                }`}
+              >
+                <strong>
+                  {actionResult.action === 'reconcile'
+                    ? `Reconciliation: ${actionResult.reconciliation_status || 'completed'}`
+                    : `Recovery: ${actionResult.recovery_status || 'completed'}`}
+                </strong>
+
+                <p>
+                  {actionResult.message ||
+                    'The provider operation has completed.'}
+                </p>
+
+                {actionResult.action === 'reconcile' &&
+                  Array.isArray(actionResult.mismatches) &&
+                  actionResult.mismatches.length > 0 && (
+                    <ul>
+                      {actionResult.mismatches.map((item, index) => (
+                        <li key={`${index}-${String(item)}`}>
+                          {typeof item === 'string'
+                            ? item
+                            : JSON.stringify(item)}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                {actionResult.action === 'reconcile' &&
+                  actionResult.read_only && (
+                    <small>
+                      This was a read-only check. No booking data was changed.
+                    </small>
+                  )}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="panel">
+          <div className="panel-heading">
+            <div>
+              <h3>Passengers</h3>
+              <p>{booking.passengers?.length || 0} passenger records</p>
+            </div>
+          </div>
+
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Passenger</th>
+                  <th>Date of birth</th>
+                  <th>Email</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(booking.passengers || []).map(passenger => (
+                  <tr key={passenger.id}>
+                    <td>
+                      <strong>
+                        {passenger.given_name} {passenger.family_name}
+                      </strong>
+                    </td>
+                    <td>{passenger.born_on || '—'}</td>
+                    <td>{passenger.email || '—'}</td>
+                  </tr>
+                ))}
+                {(!booking.passengers || booking.passengers.length === 0) && (
+                  <EmptyRow columns={3} text="No passenger records found." />
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <p className="flight-disclaimer">
+          This is a Duffel Test Mode booking record. It does not confirm
+          real-world ticket issuance or payment.
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="booking-details-page">
+      <div className="panel">
+        <div className="panel-heading">
+          <div>
+            <h3>Booking history</h3>
+            <p>{bookings.length} bookings recorded in the system.</p>
+          </div>
+        </div>
+
+        {detailsError && (
+          <div className="alert error-alert">
+            <AlertCircle size={18} />
+            <span>{detailsError}</span>
+          </div>
+        )}
+
+        {loadingDetails && (
+          <div className="loading-bar">Loading booking details...</div>
+        )}
+
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Reference</th>
+                <th>Provider</th>
+                <th>Amount</th>
+                <th>Status</th>
+                <th>Date</th>
+              </tr>
+            </thead>
+            <tbody>
+              {bookings.map(booking => (
+                <tr key={booking.id}>
+                  <td>
+                    <button
+                      type="button"
+                      className="text-button booking-reference-button"
+                      onClick={() => openBooking(booking.id)}
+                      disabled={loadingDetails}
+                    >
+                      {booking.provider_reference || 'View booking'}
+                    </button>
+                    <small className="sub-cell">{booking.id}</small>
+                  </td>
+                  <td>{booking.provider || '—'}</td>
+                  <td>
+                    {booking.total_amount != null
+                      ? `${booking.currency || ''} ${booking.total_amount}`
+                      : '—'}
+                  </td>
+                  <td>
+                    <span className="status-pill">
+                      {booking.status || 'unknown'}
+                    </span>
+                  </td>
+                  <td>
+                    {booking.created_at
+                      ? new Date(booking.created_at).toLocaleDateString()
+                      : '—'}
+                  </td>
+                </tr>
+              ))}
+              {bookings.length === 0 && (
+                <EmptyRow columns={5} text="No bookings found yet." />
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+
+function getDefaultDepartureDate() {
+  const date = new Date()
+  date.setDate(date.getDate() + 7)
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function formatFlightTime(value) {
+  if (!value) return '—'
+
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+
+  return date.toLocaleString([], {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
+}
+
+function formatDuration(value) {
+  if (!value) return 'Duration unavailable'
+
+  const match = value.match(
+    /P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?/
+  )
+
+  if (!match) return value
+
+  const days = Number(match[1] || 0)
+  const hours = Number(match[2] || 0)
+  const minutes = Number(match[3] || 0)
+
+  const totalHours = days * 24 + hours
+  const parts = []
+
+  if (totalHours) parts.push(`${totalHours}h`)
+  if (minutes) parts.push(`${minutes}m`)
+
+  return parts.length ? parts.join(' ') : 'Less than a minute'
+}
+
+function airportName(airport) {
+  if (!airport) return 'Unknown airport'
+
+  const code = airport.iata_code || ''
+  const city = airport.city_name || airport.name || ''
+
+  return [code, city].filter(Boolean).join(' · ') || 'Unknown airport'
+}
+
+
+export function FlightSearchPage({ apiRequest, onBookingCreated, customers, customerPortal })  {
+  const idempotencyKeyRef = useRef(null)
+  const [form, setForm] = useState({
+    origin: '',
+    destination: '',
+    departure_date: getDefaultDepartureDate(),
+    adults: 1,
+    cabin_class: 'economy',
+  })
+
+  const [offers, setOffers] = useState([])
+  const [directOnly, setDirectOnly] = useState(false)
+  const [sort, setSort] = useState('provider')
+  const [clock, setClock] = useState(Date.now)
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 15000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  const filteredOffers = offers.filter(offer => !directOnly || (offer.slices?.length &&
+    offer.slices.every(slice => slice.segments?.length === 1)))
+  if (sort === 'price') {
+    filteredOffers.sort((a, b) => (a.total_currency || '').localeCompare(b.total_currency || '') ||
+      Number(a.total_amount) - Number(b.total_amount))
+  } else if (sort === 'departure') {
+    filteredOffers.sort((a, b) => (a.slices?.[0]?.segments?.[0]?.departing_at || '').localeCompare(
+      b.slices?.[0]?.segments?.[0]?.departing_at || ''))
+  }
+  const [provider, setProvider] = useState('')
+  const [searching, setSearching] = useState(false)
+  const [searched, setSearched] = useState(false)
+  const [searchError, setSearchError] = useState('')
+  const [requestId, setRequestId] = useState('')
+  const [selectedOffer, setSelectedOffer] = useState(null)
+  const [passengers, setPassengers] = useState([])
+  const [bookingLoading, setBookingLoading] = useState(false)
+  const [bookingError, setBookingError] = useState('')
+  const [bookingConfirmation, setBookingConfirmation] = useState(null)
+  const [selectedCustomerId, setSelectedCustomerId] = useState('')
+
+  function updateField(field, value) {
+    setForm(previous => ({ ...previous, [field]: value }))
+  }
+
+  function swapAirports() {
+    setForm(previous => ({
+      ...previous,
+      origin: previous.destination,
+      destination: previous.origin,
+    }))
+  }
+
+  async function submitSearch(event) {
+    event.preventDefault()
+    setSearching(true)
+    setSearchError('')
+    setOffers([])
+    setSearched(false)
+    setRequestId('')
+    setSelectedOffer(null)
+    setPassengers([])
+    setBookingError('')
+    setBookingConfirmation(null)
+
+    const payload = {
+      origin: form.origin.trim().toUpperCase(),
+      destination: form.destination.trim().toUpperCase(),
+      departure_date: form.departure_date,
+      adults: Number(form.adults),
+      cabin_class: form.cabin_class,
+    }
+
+    if (payload.origin === payload.destination) {
+      setSearchError('Origin and destination must be different airports.')
+      setSearching(false)
+      return
+    }
+
+    try {
+      const result = await apiRequest('/flights/search', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      })
+
+      const returnedOffers = result?.data?.offers
+
+      if (!Array.isArray(returnedOffers)) {
+        throw new Error('The provider response did not contain a valid offers list.')
+      }
+
+      setProvider(result.provider || 'duffel_test')
+      setClock(Date.now())
+      setOffers(returnedOffers)
+      setRequestId(result?.data?.id || '')
+      setSearched(true)
+    } catch (err) {
+      setSearchError(err.message || 'Flight search failed. Please try again.')
+    } finally {
+      setSearching(false)
+    }
+  }
+
+  function selectFlight(offer) {
+    if (offer.expires_at && Date.parse(offer.expires_at) <= Date.now()) {
+      setBookingError('This offer has expired. Search again for current fares.')
+      return
+    }
+    const providerPassengers = Array.isArray(offer.passengers)
+      ? offer.passengers
+      : []
+
+    if (providerPassengers.length !== Number(form.adults)) {
+      setBookingError(
+        'The selected offer passenger count does not match the number of adults. Please search again.'
+      )
+      return
+    }
+
+    if (providerPassengers.some(passenger => !passenger.id)) {
+      setBookingError(
+        'The provider did not return all required passenger IDs. Please select another offer.'
+      )
+      return
+    }
+
+    setSelectedOffer(offer)
+    setBookingError('')
+    setBookingConfirmation(null)
+
+    setPassengers(
+      providerPassengers.map(passenger => ({
+        provider_passenger_id: passenger.id,
+        given_name: '',
+        family_name: '',
+        born_on: '',
+        title: 'mr',
+        gender: 'm',
+        email: '',
+        phone_number: '',
+      }))
+    )
+
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  function updatePassenger(index, field, value) {
+    setPassengers(previous =>
+      previous.map((passenger, passengerIndex) =>
+        passengerIndex === index
+          ? { ...passenger, [field]: value }
+          : passenger
+      )
+    )
+  }
+
+  async function submitBooking(event) {
+    event.preventDefault()
+    setBookingLoading(true)
+    setBookingError('')
+    setBookingConfirmation(null)
+
+    try {
+      const payload = {
+        offer_id: selectedOffer.id,
+        customer_id: selectedCustomerId || null,
+        passengers: passengers.map(passenger => ({
+          ...passenger,
+          given_name: passenger.given_name.trim(),
+          family_name: passenger.family_name.trim(),
+          email: passenger.email.trim(),
+          phone_number: passenger.phone_number.trim(),
+        })),
+      }
+
+      if (!idempotencyKeyRef.current) {
+        idempotencyKeyRef.current = crypto.randomUUID()
+      }
+
+      const result = await apiRequest('/bookings', {
+        method: 'POST',
+        headers: {
+          'Idempotency-Key': idempotencyKeyRef.current,
+        },
+        body: JSON.stringify(payload),
+      })
+
+      setBookingConfirmation(result)
+      setSelectedOffer(null)
+      setPassengers([])
+
+      if (onBookingCreated) {
+        await onBookingCreated?.()
+      }
+      idempotencyKeyRef.current = null
+    } catch (err) {
+      if (err.status === 422) idempotencyKeyRef.current = null
+      setBookingError(
+        err.message || 'Booking could not be completed. Please try again.'
+      )
+    } finally {
+      setBookingLoading(false)
+    }
+  }
+
+
+  return (
+    <div className="flight-search-page">
+      <div className="flight-intro">
+        <div>
+          <h2>Find your next flight</h2>
+          <p>Search available flights through the Duffel Test Mode provider.</p>
+        </div>
+        <span className="test-badge">TEST MODE</span>
+      </div>
+
+      <form className="panel flight-search-form" onSubmit={submitSearch}>
+        <div className="flight-form-grid">
+          <label>
+            Origin airport
+            <input
+              required
+              minLength={3}
+              maxLength={3}
+              pattern="[A-Za-z]{3}"
+              placeholder="e.g. LHR"
+              value={form.origin}
+              onChange={event =>
+                updateField('origin', event.target.value.toUpperCase())
+              }
+            />
+            <small>Three-letter IATA code</small>
+          </label>
+
+          <button
+            type="button"
+            className="swap-airports-button"
+            onClick={swapAirports}
+            aria-label="Swap airports"
+          >
+            <ArrowLeftRight size={19} />
+          </button>
+
+          <label>
+            Destination airport
+            <input
+              required
+              minLength={3}
+              maxLength={3}
+              pattern="[A-Za-z]{3}"
+              placeholder="e.g. DXB"
+              value={form.destination}
+              onChange={event =>
+                updateField('destination', event.target.value.toUpperCase())
+              }
+            />
+            <small>Three-letter IATA code</small>
+          </label>
+
+          <label>
+            Departure date
+            <input
+              required
+              type="date"
+              min={getDefaultDepartureDate()}
+              value={form.departure_date}
+              onChange={event =>
+                updateField('departure_date', event.target.value)
+              }
+            />
+          </label>
+
+          <label>
+            Adults
+            <select
+              value={form.adults}
+              onChange={event =>
+                updateField('adults', Number(event.target.value))
+              }
+            >
+              {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(number => (
+                <option key={number} value={number}>
+                  {number} {number === 1 ? 'adult' : 'adults'}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label>
+            Cabin class
+            <select
+              value={form.cabin_class}
+              onChange={event =>
+                updateField('cabin_class', event.target.value)
+              }
+            >
+              <option value="economy">Economy</option>
+              <option value="premium_economy">Premium Economy</option>
+              <option value="business">Business</option>
+              <option value="first">First Class</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="flight-search-actions">
+          <span>Search results are provided by Duffel Test Mode.</span>
+          <button className="primary-button" type="submit" disabled={searching}>
+            <Search size={17} />
+            {searching ? 'Searching flights...' : 'Search flights'}
+          </button>
+        </div>
+      </form>
+
+      {searchError && (
+        <div className="alert error-alert">
+          <AlertCircle size={18} />
+          <span>{searchError}</span>
+        </div>
+      )}
+
+      {bookingError && (
+        <div className="alert error-alert">
+          <AlertCircle size={18} />
+          <span>{bookingError}</span>
+        </div>
+      )}
+
+      {bookingConfirmation && (
+        <div className="panel booking-confirmation">
+          <h2>Test booking created successfully</h2>
+          <p>Your booking was accepted by the Duffel Test Mode provider and saved in the system.</p>
+          <div className="confirmation-grid">
+            <div>
+              <small>Booking reference</small>
+              <strong>{bookingConfirmation.provider_reference || '—'}</strong>
+            </div>
+            <div>
+              <small>Booking ID</small>
+              <strong>{bookingConfirmation.id}</strong>
+            </div>
+            <div>
+              <small>Status</small>
+              <strong>{bookingConfirmation.status}</strong>
+            </div>
+            <div>
+              <small>Total amount</small>
+              <strong>
+                {bookingConfirmation.currency || ''}
+                {' '}
+                {bookingConfirmation.total_amount || '—'}
+              </strong>
+            </div>
+          </div>
+          <p className="flight-disclaimer">
+            Test Mode only. This does not represent a real ticket or completed real-world payment.
+          </p>
+        </div>
+      )}
+
+      {searching && (
+        <div className="panel flight-message">
+          <RefreshCw size={20} className="flight-spinner" />
+          <strong>Searching available flights...</strong>
+          <p>Contacting the Duffel Test Mode provider.</p>
+        </div>
+      )}
+
+      {!searching && searched && (
+        <div className="flight-results">
+          <div className="flight-results-heading">
+            <div>
+              <h2>Available flights</h2>
+              <p>{offers.length} offer{offers.length === 1 ? '' : 's'} returned by the provider.</p>
+            </div>
+            <span className="provider-label">{provider}</span>
+          </div>
+
+          {requestId && (
+            <p className="request-id">Search request: {requestId}</p>
+          )}
+
+          {offers.length > 0 && <div className="filter-row">
+            <label>Sort by<select value={sort} onChange={event => setSort(event.target.value)}>
+              <option value="provider">Provider order</option><option value="price">Price within currency</option>
+              <option value="departure">Departure time</option>
+            </select></label>
+            <label className="checkbox-filter"><input type="checkbox" checked={directOnly} onChange={event => setDirectOnly(event.target.checked)} /> Direct flights only</label>
+          </div>}
+          {filteredOffers.length === 0 ? (
+            <div className="panel flight-message">
+              <Plane size={25} />
+              <strong>No flights found</strong>
+              <p>{directOnly ? 'Clear the direct-flight filter to see other offers.' : 'Try another date or different airports.'}</p>
+            </div>
+          ) : (
+            <div className="flight-offers-list">
+              {filteredOffers.map((offer, index) => (
+                <FlightOfferCard
+                  key={offer.id || index}
+                  offer={offer}
+                  clock={clock}
+                  onSelect={selectFlight}
+                  selected={selectedOffer?.id === offer.id}
+                />
+              ))}
+            </div>
+          )}
+
+          <p className="flight-disclaimer">
+            These are Test Mode offers. Prices and availability are subject to
+            provider response and offer expiry. No real ticket is issued.
+          </p>
+        </div>
+      )}
+
+      {selectedOffer && (
+        <form className="panel passenger-form-panel" onSubmit={submitBooking}>
+          <div className="panel-heading">
+            <div>
+              <h2>Passenger details</h2>
+              <p>Enter details for each adult travelling on this offer.</p>
+            </div>
+            <span className="test-badge">TEST MODE</span>
+          </div>
+
+          <div className="selected-flight-summary">
+            <strong>{selectedOffer.owner?.name || 'Selected airline'}</strong>
+            <span>
+              {selectedOffer.total_currency} {selectedOffer.total_amount}
+            </span>
+            <small>Offer ID: {selectedOffer.id}</small>
+          </div>
+          {!customerPortal && customers.length > 0 && (          <div className="form-group">
+            <label htmlFor="booking-customer">Associate Existing Customer (Optional)</label>
+
+            <select
+              id="booking-customer"
+              value={selectedCustomerId}
+              onChange={(e) => setSelectedCustomerId(e.target.value)}
+            >
+              <option value="">No customer selected</option>
+
+              {customers.map(customer => (
+                <option key={customer.id} value={customer.id}>
+                  {customer.display_name} {customer.email ? `(${customer.email})` : ''}
+                </option>
+              ))}
+            </select>
+
+            <small>
+              Select an existing customer to link this booking to their record.
+            </small>
+          </div>)}
+          {passengers.map((passenger, index) => (
+
+            <div className="passenger-entry" key={passenger.provider_passenger_id}>
+              <h3>Adult passenger {index + 1}</h3>
+
+              <div className="form-grid">
+                <label>
+                  Title
+                  <select
+                    required
+                    value={passenger.title}
+                    onChange={event =>
+                      updatePassenger(index, 'title', event.target.value)
+                    }
+                  >
+                    <option value="mr">Mr</option>
+                    <option value="ms">Ms</option>
+                    <option value="mrs">Mrs</option>
+                    <option value="miss">Miss</option>
+                  </select>
+                </label>
+
+                <label>
+                  First / given name
+                  <input
+                    required
+                    maxLength={100}
+                    value={passenger.given_name}
+                    onChange={event =>
+                      updatePassenger(index, 'given_name', event.target.value)
+                    }
+                  />
+                </label>
+
+                <label>
+                  Last / family name
+                  <input
+                    required
+                    maxLength={100}
+                    value={passenger.family_name}
+                    onChange={event =>
+                      updatePassenger(index, 'family_name', event.target.value)
+                    }
+                  />
+                </label>
+
+                <label>
+                  Date of birth
+                  <input
+                    required
+                    type="date"
+                    max={new Date().toISOString().slice(0, 10)}
+                    value={passenger.born_on}
+                    onChange={event =>
+                      updatePassenger(index, 'born_on', event.target.value)
+                    }
+                  />
+                </label>
+
+                <label>
+                  Gender
+                  <select
+                    required
+                    value={passenger.gender}
+                    onChange={event =>
+                      updatePassenger(index, 'gender', event.target.value)
+                    }
+                  >
+                    <option value="m">Male</option>
+                    <option value="f">Female</option>
+                  </select>
+                </label>
+
+                <label>
+                  Email
+                  <input
+                    required
+                    type="email"
+                    maxLength={254}
+                    value={passenger.email}
+                    onChange={event =>
+                      updatePassenger(index, 'email', event.target.value)
+                    }
+                    placeholder="passenger@example.com"
+                  />
+                </label>
+
+                <label>
+                  Phone number
+                  <input
+                    required
+                    type="tel"
+                    minLength={5}
+                    maxLength={40}
+                    value={passenger.phone_number}
+                    onChange={event =>
+                      updatePassenger(index, 'phone_number', event.target.value)
+                    }
+                    placeholder="+923001234567"
+                  />
+                </label>
+              </div>
+            </div>
+          ))}
+
+          <div className="form-actions">
+            <button
+              type="button"
+              className="secondary-button"
+              disabled={bookingLoading}
+              onClick={() => {
+                setSelectedOffer(null)
+                setPassengers([])
+                setBookingError('')
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="primary-button"
+              disabled={bookingLoading}
+            >
+              {bookingLoading ? 'Creating test booking...' : 'Confirm test booking'}
+            </button>
+          </div>
+
+          <p className="flight-disclaimer">
+            By submitting, you create a Duffel Test Mode hold order. No real payment or ticket issuance occurs.
+          </p>
+        </form>
+      )}
+    </div>
+  )
+}
+
+function FlightOfferCard({ offer, clock, onSelect, selected }) {
+  const slices = Array.isArray(offer.slices) ? offer.slices : []
+  const firstSlice = slices[0]
+  const segments = firstSlice?.segments || []
+  const firstSegment = segments[0]
+
+  const airline =
+    offer.owner?.name ||
+    firstSegment?.operating_carrier?.name ||
+    firstSegment?.marketing_carrier?.name ||
+    'Airline not specified'
+
+  const amount = offer.total_amount
+  const currency = offer.total_currency || ''
+  const passengerCount = Array.isArray(offer.passengers)
+    ? offer.passengers.length
+    : 0
+
+  const expired = offer.expires_at
+    ? new Date(offer.expires_at).getTime() <= clock
+    : false
+
+  const canSelect =
+    offer.live_mode === false &&
+    !expired &&
+    passengerCount > 0 &&
+    offer.id
+
+  return (
+    <article className="panel flight-offer-card">
+      <div className="offer-topline">
+        <div>
+          <h3>{airline}</h3>
+        </div>
+        <div className="offer-price">
+          <strong>
+            {amount != null ? `${currency} ${amount}` : 'Price unavailable'}
+          </strong>
+          <small>Total offer price</small>
+        </div>
+      </div>
+
+      {slices.map((slice, sliceIndex) => {
+        const sliceSegments = slice.segments || []
+        const start = sliceSegments[0]
+        const end = sliceSegments[sliceSegments.length - 1]
+        const stops = Math.max(sliceSegments.length - 1, 0)
+
+        return (
+          <div className="offer-route" key={slice.id || sliceIndex}>
+            <div className="route-airport">
+              <strong>{start?.origin?.iata_code || '—'}</strong>
+              <span>{formatFlightTime(start?.departing_at)}</span>
+              <small>{start?.origin?.city_name || start?.origin?.name || ''}</small>
+            </div>
+
+            <div className="route-middle">
+              <span>{formatDuration(slice.duration)}</span>
+              <div className="route-line"><span /></div>
+              <small>
+                {stops === 0 ? 'Non-stop' : `${stops} stop${stops > 1 ? 's' : ''}`}
+              </small>
+            </div>
+
+            <div className="route-airport route-arrival">
+              <strong>{end?.destination?.iata_code || '—'}</strong>
+              <span>{formatFlightTime(end?.arriving_at)}</span>
+              <small>{end?.destination?.city_name || end?.destination?.name || ''}</small>
+            </div>
+          </div>
+        )
+      })}
+
+      <div className="offer-details">
+        <span>{segments.length} flight segment{segments.length === 1 ? '' : 's'}</span>
+        <span>{passengerCount} passenger record(s)</span>
+        <span>{offer.live_mode === false ? 'Test offer' : 'Provider offer'}</span>
+      </div>
+
+      <details className="offer-segment-details">
+        <summary>View flight details</summary>
+        {slices.map((slice, sliceIndex) => (
+          <div key={slice.id || sliceIndex}>
+            {slice.segments?.map((segment, segmentIndex) => (
+              <div className="segment-row" key={segment.id || segmentIndex}>
+                <div>
+                  <strong>
+                    {segment.marketing_carrier?.name ||
+                      segment.operating_carrier?.name || 'Airline'}
+                  </strong>
+                  <small>
+                    {segment.marketing_carrier?.iata_code || ''}
+                    {segment.marketing_carrier_flight_number
+                      ? ` ${segment.marketing_carrier_flight_number}`
+                      : ''}
+                  </small>
+                </div>
+                <div>
+                  <span>{airportName(segment.origin)}</span>
+                  <small>{formatFlightTime(segment.departing_at)}</small>
+                </div>
+                <div>
+                  <span>{airportName(segment.destination)}</span>
+                  <small>{formatFlightTime(segment.arriving_at)}</small>
+                </div>
+              </div>
+            ))}
+          </div>
+        ))}
+      </details>
+
+      <div className="offer-footer">
+        <span>Offer ID: {offer.id || 'Unavailable'}</span>
+        <span>
+          {expired
+            ? 'Offer expired'
+            : offer.expires_at
+              ? `Expires ${formatFlightTime(offer.expires_at)}`
+              : 'Offer expiry not provided'}
+        </span>
+      </div>
+
+      <div className="offer-select-action">
+        <button
+          type="button"
+          className="primary-button"
+          disabled={!canSelect}
+          onClick={() => onSelect(offer)}
+        >
+          {selected ? 'Selected' : expired ? 'Offer expired' : 'Select flight'}
+        </button>
+        {!canSelect && !expired && (
+          <small>This offer is not currently eligible for Test Mode booking.</small>
+        )}
+      </div>
+    </article>
+  )
+}
+
+
+function EmptyRow({ columns, text }) {
+  return <tr><td colSpan={columns} className="empty-row">{text}</td></tr>
+}

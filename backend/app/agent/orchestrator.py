@@ -2,35 +2,28 @@
 import json
 from typing import Any
 
+import httpx
 from fastapi import HTTPException
+from google.genai import errors
 
 from app.agent.tools import search_flights_tool
 from app.services.gemini import GeminiService
 
 
 MAX_TOOL_ROUNDS = 4
-def sanitize_tool_result_for_gemini(
-    result: dict[str, Any],
-) -> dict[str, Any]:
-    """Remove private provider passenger IDs before sending results to Gemini."""
+MAX_CONTEXT_CHARS = 32_000
 
-    safe_result = dict(result)
-    offers = result.get("offers")
 
-    if isinstance(offers, list):
-        safe_result["offers"] = [
-            {
-                key: value
-                for key, value in offer.items()
-                if key != "passenger_ids"
-            }
-            if isinstance(offer, dict)
-            else offer
-            for offer in offers
-        ]
-
-    return safe_result
-
+def recent_turns(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    starts = [index for index, item in enumerate(history) if item.get("type") == "user_input"]
+    if not starts:
+        return []
+    chosen = len(history)
+    for start in reversed(starts[-8:]):
+        if len(json.dumps(history[start:], default=str)) > MAX_CONTEXT_CHARS:
+            break
+        chosen = start
+    return history[chosen:]
 
 def sanitize_tool_result_for_gemini(
     result: dict[str, Any],
@@ -157,6 +150,9 @@ def format_flight_search_result(result: dict[str, Any]) -> str:
 
 
 SYSTEM_INSTRUCTION = """
+Only the application booking panel can report a provider order or ticket outcome.
+Never attest that a reservation, ticket, payment, cancellation, or refund has been confirmed.
+
 You are the AI flight-search assistant for an airline ticketing system.
 
 Your currently available capability is flight search only.
@@ -270,11 +266,11 @@ class AirlineAgent:
         self.new_flight_search_performed = False
 
     def chat(
-    self,
-    message: str,
-    conversation_history: list[dict[str, Any]] | None = None,
-    previous_flight_search_results: dict[str, Any] | None = None,
-) -> str:
+        self,
+        message: str,
+        conversation_history: list[dict[str, Any]] | None = None,
+        previous_flight_search_results: dict[str, Any] | None = None,
+    ) -> str:
         if not message or not message.strip():
             raise HTTPException(
                 status_code=422,
@@ -288,7 +284,7 @@ class AirlineAgent:
             )
         self.new_flight_search_performed = False
         history: list[dict[str, Any]] = [
-            dict(item) for item in (conversation_history or [])
+            dict(item) for item in recent_turns(conversation_history or [])
         ]
 
         history.append({
@@ -406,5 +402,7 @@ class AirlineAgent:
 
                 tool_rounds += 1
 
+        except (errors.APIError, httpx.HTTPError) as exc:
+            raise HTTPException(502, "The travel assistant is temporarily unavailable.") from exc
         finally:
             self.gemini.close()

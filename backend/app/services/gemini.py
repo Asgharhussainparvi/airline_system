@@ -1,6 +1,6 @@
 
 import os
-from typing import Any
+import httpx
 
 from fastapi import HTTPException
 from google import genai
@@ -20,7 +20,7 @@ class GeminiService:
                 detail="Gemini is not configured. Set GEMINI_API_KEY.",
             )
 
-        self.client = genai.Client(api_key=api_key)
+        self.client = genai.Client(api_key=api_key, http_options={"timeout": 20_000})
 
     def generate_response(self, prompt: str) -> str:
         if not prompt or not prompt.strip():
@@ -46,7 +46,7 @@ class GeminiService:
 
             return output
 
-        except errors.APIError as exc:
+        except (errors.APIError, httpx.HTTPError) as exc:
             raise HTTPException(
                 status_code=502,
                 detail="Gemini service request failed. Please try again.",

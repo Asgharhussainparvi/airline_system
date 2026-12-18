@@ -12,6 +12,7 @@ import {
   ArrowRight,
   CheckCircle,
 } from 'lucide-react'
+import { timestamp, useResource } from './workspace-hooks'
 import './AgentChat.css'
 
 const suggestions = [
@@ -168,14 +169,19 @@ function FlightOfferCard({
   )
 }
 
-function AgentChat({ apiRequest }) {
-  const [messages, setMessages] = useState([
+const initialMessages = [
     {
       role: 'assistant',
       content:
         'Hello! I am your Airline AI Assistant. I can help you search flights, compare available offers, and answer airline-related questions. How can I help you?',
     },
-  ])
+]
+
+function AgentChat({ apiRequest }) {
+  const [messages, setMessages] = useState(initialMessages)
+  const [historyRevision, setHistoryRevision] = useState(0)
+  const savedChats = useResource('/agent/conversations', historyRevision)
+  const [resuming, setResuming] = useState(false)
 
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
@@ -198,6 +204,37 @@ function AgentChat({ apiRequest }) {
     .flatMap(message => message.offers || [])
     .find(offer => offer.offer_id === selectedOfferId)
 
+  async function openConversation(id) {
+    setError('')
+    setResuming(true)
+    try {
+      const data = id ? await apiRequest('/agent/conversations/' + id) : null
+      let summary = null
+      if (data?.selected_offer_id) {
+        try {
+          summary = await apiRequest('/agent/conversations/' + id + '/booking-summary')
+        } catch (issue) {
+          if (issue.status !== 409) throw issue
+        }
+      }
+      const previous = data?.messages?.length ? data.messages : initialMessages
+      setMessages(data?.offers?.length ? [...previous, {
+        role: 'assistant', content: 'Most recent flight search', offers: data.offers,
+      }] : previous)
+      setConversationId(id || null)
+      setSelectedOfferId(summary ? data.selected_offer_id : null)
+      setPassengers(summary?.passengers || [])
+      setBookingSummary(summary)
+      setBookingConfirmed(false)
+      setBookingResult(null)
+      setInput('')
+    } catch (issue) {
+      setError(issue.message)
+    } finally {
+      setResuming(false)
+    }
+  }
+
   function updatePassenger(index, field, value) {
     setPassengers(previous =>
       previous.map((passenger, passengerIndex) =>
@@ -213,7 +250,7 @@ function AgentChat({ apiRequest }) {
 
     const message = input.trim()
 
-    if (!message || sending) return
+    if (!message || sending || resuming) return
 
     setMessages(previous => [
       ...previous,
@@ -242,6 +279,7 @@ function AgentChat({ apiRequest }) {
       })
 
       if (result.conversation_id) {
+        if (!conversationId) setHistoryRevision(historyRevision + 1)
         setConversationId(result.conversation_id)
       }
 
@@ -279,7 +317,7 @@ function AgentChat({ apiRequest }) {
   }
 
   async function selectOffer(offer) {
-    if (!conversationId || selectingOfferId || savingPassengers) return
+    if (!conversationId || selectingOfferId || savingPassengers || resuming) return
 
     setError('')
     setSelectingOfferId(offer.offer_id)
@@ -398,6 +436,17 @@ function AgentChat({ apiRequest }) {
         <span className="test-badge">GEMINI AI</span>
       </div>
 
+      <div className="filter-row">
+        <label>Recent conversations
+          <select value={conversationId || ''} disabled={resuming || sending || savingPassengers || approvingBooking || Boolean(selectingOfferId)}
+            onChange={event => openConversation(event.target.value)}>
+            <option value="">New conversation</option>
+            {savedChats.data?.map(row => <option value={row.id} key={row.id}>{timestamp(row.updated_at)}</option>)}
+          </select>
+        </label>
+        <button className="secondary-button" type="button" disabled={!conversationId || resuming || sending || savingPassengers || approvingBooking || Boolean(selectingOfferId)}
+          onClick={() => openConversation('')}>New conversation</button>
+      </div>
       <div className="panel agent-chat-panel">
         <div className="agent-chat-header">
           <div className="agent-avatar">
@@ -431,7 +480,7 @@ function AgentChat({ apiRequest }) {
 
                 <div className="agent-message-text">
                   {message.role === 'assistant' ? (
-                    <ReactMarkdown>{message.content}</ReactMarkdown>
+                    <ReactMarkdown disallowedElements={['img']}>{message.content}</ReactMarkdown>
                   ) : (
                     message.content
                   )}
