@@ -74,6 +74,7 @@ class FlightSearchRequest(BaseModel):
 
 class AgentFlightSearchRequest(FlightSearchRequest):
     result_limit: int = Field(default=10, ge=1, le=10)
+    nonstop_only: bool = False
 
 
 
@@ -278,6 +279,7 @@ class AgentChatResponse(BaseModel):
     conversation_id: UUID
     provider: str | None = None
     offers: list[AgentFlightOfferRead] = Field(default_factory=list)
+    new_flight_search: bool = False
 
 
 class AgentOfferSelectionRequest(BaseModel):

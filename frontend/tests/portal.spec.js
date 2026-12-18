@@ -121,3 +121,40 @@ test('mobile traveler navigation opens and profile fits the viewport', async ({ 
   await expect(page.getByText('Test Traveler')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
+
+test('an empty search clears the prior offer, but a clarification preserves it', async ({ page }) => {
+  await mockApi(page, 'customer')
+  const offer = {
+    offer_id: 'off_selected', airline: 'Test Airways', price: '75.00', currency: 'USD',
+    passenger_count: 1, stops: 0, segments: [],
+  }
+  const replies = [
+    { response: 'Search returned one flight.', offers: [offer], new_flight_search: true },
+    { response: 'Please specify a departure date.', offers: [offer], new_flight_search: false },
+    { response: 'No flight offers were returned.', offers: [], new_flight_search: true },
+  ]
+  await page.route('**/api/agent/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith('/chat')) {
+      return route.fulfill({ json: { conversation_id: 'chat-1', ...replies.shift() } })
+    }
+    if (path.endsWith('/select-offer')) return route.fulfill({ json: {} })
+    return route.fulfill({ json: [] })
+  })
+  await page.goto('/customer/agent')
+  async function send(message, reply) {
+    await page.getByRole('textbox', { name: 'Ask me to search flights or compare offers...' }).fill(message)
+    await page.getByRole('button', { name: 'Send message' }).click()
+    await expect(page.getByText(reply, { exact: true })).toBeVisible()
+  }
+  await send('Find flights from LHE to DXB on 2027-01-20.', 'Search returned one flight.')
+  await page.getByRole('button', { name: 'Select This Flight' }).click()
+  const passengerForm = page.getByRole('heading', { name: 'Passenger Details' })
+  await expect(passengerForm).toBeVisible()
+  await send('Search on a different day.', 'Please specify a departure date.')
+  await expect(passengerForm).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Flight Selected' })).toHaveCount(1)
+  await send('Find flights from LHE to DXB on 2027-01-21.', 'No flight offers were returned.')
+  await expect(passengerForm).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Flight Selected' })).toHaveCount(0)
+})

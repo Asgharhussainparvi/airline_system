@@ -1,5 +1,6 @@
 from uuid import uuid4
 
+import pytest
 from fastapi import HTTPException
 from sqlalchemy import select
 
@@ -276,8 +277,9 @@ def test_select_flight_offer_rejects_wrong_provider(client, db_session):
     assert response.status_code == 409
 
 
+@pytest.mark.parametrize("new_offers", [[], [{"offer_id": "off_new_001"}]])
 def test_new_flight_search_clears_previous_selection(
-    client, db_session, monkeypatch
+    client, db_session, monkeypatch, new_offers
 ):
     conversation = AgentConversation(
         messages=[],
@@ -295,7 +297,7 @@ def test_new_flight_search_clears_previous_selection(
             self.history = []
             self.flight_search_results = {
                 "provider": "duffel_test",
-                "offers": [{"offer_id": "off_new_001"}],
+                "offers": new_offers,
             }
             self.new_flight_search_performed = True
 
@@ -319,11 +321,12 @@ def test_new_flight_search_clears_previous_selection(
     )
 
     assert response.status_code == 200
+    assert response.json()["new_flight_search"] is True
 
     db_session.refresh(conversation)
 
     assert conversation.selected_offer_id is None
-    assert conversation.flight_search_results["offers"][0]["offer_id"] == "off_new_001"
+    assert conversation.flight_search_results["offers"] == new_offers
 
 
 def test_follow_up_preserves_previous_selection(

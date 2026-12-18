@@ -51,6 +51,22 @@ def is_hold_eligible(offer: dict[str, Any]) -> bool:
 
     return deadline > datetime.now(timezone.utc)
 
+
+def matches_search(offer: dict[str, Any], search: AgentFlightSearchRequest) -> bool:
+    slices = offer.get("slices")
+    if not isinstance(slices, list) or len(slices) != 1 or not isinstance(slices[0], dict):
+        return False
+    segments = slices[0].get("segments")
+    if not isinstance(segments, list) or not segments or not isinstance(segments[0], dict):
+        return False
+    departure = segments[0].get("departing_at")
+    return (
+        isinstance(departure, str)
+        and departure[:10] == search.departure_date
+        and (not search.nonstop_only or len(segments) == 1)
+    )
+
+
 def search_flights_tool(arguments: dict[str, Any]) -> dict[str, Any]:
     """Search Duffel Test Mode and return hold-eligible flight summaries."""
 
@@ -86,7 +102,7 @@ def search_flights_tool(arguments: dict[str, Any]) -> dict[str, Any]:
     hold_eligible_offers = [
         offer
         for offer in raw_offers
-        if isinstance(offer, dict) and is_hold_eligible(offer)
+        if isinstance(offer, dict) and matches_search(offer, search_request) and is_hold_eligible(offer)
     ]
 
     def price_key(offer: dict[str, Any]) -> Decimal:
@@ -172,6 +188,7 @@ def search_flights_tool(arguments: dict[str, Any]) -> dict[str, Any]:
         "hold_eligible_offers_found": len(hold_eligible_offers),
         "offers_returned": len(summaries),
         "requested_result_limit": search_request.result_limit,
+        "nonstop_only": search_request.nonstop_only,
         "offers": summaries,
         "note": note,
     }
