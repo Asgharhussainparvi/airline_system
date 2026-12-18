@@ -9,6 +9,7 @@ from app.models import (
     Booking,
     Passenger,
 )
+from app.agent.orchestrator import text_step
 from app.routers import agent as agent_router
 from app.routers import bookings as bookings_router
 
@@ -125,6 +126,30 @@ def test_agent_chat_rejects_empty_message(client):
     )
 
     assert response.status_code == 422
+
+
+def test_recent_conversations_are_limited_and_reopen_saved_turns(client, db_session):
+    history = []
+    for turn in range(8):
+        history.extend([
+            text_step("user_input", f"Question {turn}"),
+            {"type": "function_result", "result": [{"type": "text", "text": "Internal details"}]},
+            text_step("model_output", f"Answer {turn}"),
+        ])
+    conversation = AgentConversation(messages=history)
+    db_session.add_all([conversation, *(AgentConversation(messages=[]) for _ in range(6))])
+    db_session.commit()
+
+    listing = client.get("/agent/conversations", params={"page_size": 5})
+    assert listing.status_code == 200
+    assert len(listing.json()) == 5
+
+    reopened = client.get(f"/agent/conversations/{conversation.id}")
+    assert reopened.status_code == 200
+    messages = reopened.json()["messages"]
+    assert len(messages) == 12
+    assert messages[0] == {"role": "user", "content": "Question 2"}
+    assert messages[-1] == {"role": "assistant", "content": "Answer 7"}
 
 
 def test_agent_chat_rejects_missing_message(client):

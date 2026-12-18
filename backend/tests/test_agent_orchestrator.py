@@ -184,10 +184,6 @@ def test_agent_executes_search_tool_and_returns_response(monkeypatch):
             steps=[function_step],
             output_text=None,
         ),
-        SimpleNamespace(
-            steps=[],
-            output_text="I found one flight offer.",
-        ),
     ])
 
     service = FakeGeminiService(interactions)
@@ -214,18 +210,63 @@ def test_agent_executes_search_tool_and_returns_response(monkeypatch):
     assert "not confirmed bookings or issued tickets" in result
     assert len(search_calls) == 1
     assert search_calls[0]["origin"] == "KHI"
-    assert len(interactions.calls) == 2
+    assert len(interactions.calls) == 1
     assert interactions.calls[0]["store"] is False
-
-    second_input = interactions.calls[1]["input"]
-
-    assert any(
-        item.get("type") == "function_result"
-        and item.get("call_id") == "call_123"
-        for item in second_input
-    )
-
+    assert interactions.calls[0]["automatic_continuation"] is False
+    assert agent.history[-1] == orchestrator.text_step("model_output", result)
     assert service.closed is True
+
+
+def test_explicit_search_does_not_initialize_gemini(monkeypatch):
+    def no_model():
+        pytest.fail("An exact airport-code search should bypass Gemini.")
+
+    calls = []
+
+    def search(arguments):
+        calls.append(arguments)
+        return {"provider": "duffel_test", "offers": []}
+
+    monkeypatch.setattr(orchestrator, "GeminiService", no_model)
+    monkeypatch.setattr(orchestrator, "search_flights_tool", search)
+
+    agent = orchestrator.AirlineAgent()
+    result = agent.chat("Find 3 cheapest business flights from lhe to DXB on 2027-01-20, 2 adults.")
+
+    assert "No flight offers" in result
+    assert calls == [{
+        "origin": "LHE", "destination": "DXB", "departure_date": "2027-01-20",
+        "adults": 2, "cabin_class": "business", "result_limit": 3,
+    }]
+    assert len(agent.history) == 2
+    assert agent.new_flight_search_performed is True
+
+
+def test_follow_up_with_constraints_is_not_an_explicit_search():
+    assert orchestrator.explicit_search("LHE to DXB on 2027-01-20, nonstop only") is None
+
+
+def test_history_restores_legacy_messages_and_limits_gemini_context(monkeypatch):
+    history = []
+    for index in range(8):
+        history.extend([
+            orchestrator.text_step("user_input", f"Question {index}"),
+            {"type": "function_result", "result": [{"type": "text", "text": "private tool data"}]},
+            orchestrator.text_step("model_output", f"Answer {index}"),
+        ])
+
+    interactions = FakeInteractions([SimpleNamespace(steps=[], output_text="Follow-up answer")])
+    monkeypatch.setattr(orchestrator, "GeminiService", lambda: FakeGeminiService(interactions))
+    agent = orchestrator.AirlineAgent()
+    agent.chat("How about one adult?", conversation_history=history)
+
+    sent = interactions.calls[0]["input"]
+    assert len(sent) == 7
+    assert sent[0] == orchestrator.text_step("user_input", "Question 5")
+    assert sent[-1] == orchestrator.text_step("user_input", "How about one adult?")
+    assert len(agent.history) == 12
+    assert agent.history[0] == orchestrator.text_step("user_input", "Question 3")
+    assert {step["type"] for step in agent.history} == {"user_input", "model_output"}
 
 
 def test_agent_rejects_empty_message(monkeypatch):
@@ -246,27 +287,29 @@ def test_agent_rejects_empty_message(monkeypatch):
 
 
 @pytest.mark.parametrize("error_type, expected_status, expected_detail", [
-    (APITimeoutError, 504, "The travel assistant took too long to respond. Please try again."),
+    (APITimeoutError, 504, "The travel assistant took too long to respond."),
     (APIError, 502, "The travel assistant is temporarily unavailable."),
 ])
 def test_agent_handles_interactions_sdk_errors(monkeypatch, error_type, expected_status, expected_detail):
     request = httpx.Request("POST", "https://example.com/interactions")
 
     def fail(**kwargs):
-        assert kwargs["generation_config"] == {"thinking_level": "low"}
+        assert kwargs["generation_config"] == {"thinking_level": "minimal", "max_output_tokens": 512}
+        assert kwargs["automatic_continuation"] is False
         if error_type is APITimeoutError:
             raise APITimeoutError(request)
         raise APIError("Private provider detail", request, body=None)
 
     service = FakeGeminiService(SimpleNamespace(create=fail))
-    service.model = "gemini-3.8-flash"
+    service.model = "gemini-3.5-flash-lite"
     monkeypatch.setattr(orchestrator, "GeminiService", lambda: service)
 
     with pytest.raises(HTTPException) as error:
         orchestrator.AirlineAgent().chat("Find a flight from Karachi to Dubai.")
 
     assert error.value.status_code == expected_status
-    assert error.value.detail == expected_detail
+    assert error.value.detail.startswith(expected_detail)
+    assert "airport codes and a date" in error.value.detail
     assert service.closed is True
 
 
@@ -282,10 +325,6 @@ def test_agent_blocks_unavailable_tool(monkeypatch):
             steps=[function_step],
             output_text=None,
         ),
-        SimpleNamespace(
-            steps=[],
-            output_text="That action is not available.",
-        ),
     ])
 
     service = FakeGeminiService(interactions)
@@ -300,82 +339,29 @@ def test_agent_blocks_unavailable_tool(monkeypatch):
 
     result = agent.chat("Delete a customer.")
 
-    assert result == "That action is not available."
-
-    second_input = interactions.calls[1]["input"]
-
-    function_result = next(
-        item for item in second_input
-        if item.get("type") == "function_result"
-    )
-
-    assert function_result["name"] == "delete_customer"
-    assert "not available" in function_result["result"][0]["text"]
+    assert "That action is not available" in result
+    assert len(interactions.calls) == 1
 
 
-def test_agent_enforces_tool_round_limit(monkeypatch):
-    def fake_search(arguments):
-        return {
-                    "provider": "duffel_test",
-                    "data": {"offers": [{"id": "offer_123"}]},
-                }
+def test_agent_declines_multiple_searches_in_one_message(monkeypatch):
+    def search(arguments):
+        pytest.fail("The assistant should ask which route to search first.")
 
-    monkeypatch.setattr(
-        orchestrator,
-        "search_flights_tool",
-        fake_search,
-    )
-
+    monkeypatch.setattr(orchestrator, "search_flights_tool", search)
     interactions = FakeInteractions([
         SimpleNamespace(
             steps=[
-                FakeStep(
-                    "search_flights",
-                    {
-                        "origin": "KHI",
-                        "destination": "DXB",
-                        "departure_date": "2027-01-15",
-                    },
-                    f"call_{index}",
-                )
+                FakeStep("search_flights", {"origin": origin}, f"call_{index}")
+                for index, origin in enumerate(("LHE", "KHI"))
             ],
             output_text=None,
-        )
-        for index in range(5)
+        ),
     ])
-
     service = FakeGeminiService(interactions)
+    monkeypatch.setattr(orchestrator, "GeminiService", lambda: service)
 
-    monkeypatch.setattr(
-        orchestrator,
-        "GeminiService",
-        lambda: service,
-    )
+    result = orchestrator.AirlineAgent().chat("Search two routes.")
 
-    agent = orchestrator.AirlineAgent()
-
-    with pytest.raises(HTTPException) as exc_info:
-        agent.chat("Search flights.")
-
-    assert exc_info.value.status_code == 502
-    assert len(interactions.calls) == 5
+    assert "choose one route" in result
+    assert len(interactions.calls) == 1
     assert service.closed is True
-
-
-def test_sanitize_tool_result_removes_passenger_ids():
-    result = {
-        "provider": "duffel_test",
-        "offers": [
-            {
-                "offer_id": "offer_123",
-                "passenger_ids": ["pas_private_123"],
-                "price": "71.44",
-            }
-        ],
-    }
-
-    safe_result = orchestrator.sanitize_tool_result_for_gemini(result)
-
-    assert "passenger_ids" not in safe_result["offers"][0]
-    assert result["offers"][0]["passenger_ids"] == ["pas_private_123"]
-    assert safe_result["offers"][0]["price"] == "71.44"
